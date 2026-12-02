@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.11.0
+
+An opt-in public profile. Nothing is published until you run `trail publish`.
+
+### Added
+
+- `trail publish --handle <handle> [--dry-run] [--no-adoptions] [--short]` creates or updates a public page at `https://useorgx.com/trail/u/<handle>`. It sends the handle and the same card data a `trail card` link carries, and prints the exact JSON body first. `--dry-run` prints the body and makes no network call. With no `--handle` it reuses the handle you already published, or asks for one.
+- `trail unpublish` deletes the page, its card and its badge.
+- `trail badge [--metric rules|checked|relearn]` prints the README badge Markdown for the published handle.
+- Without a sign-in, each of the three says how to sign in (`trail connect`), exits 1 and makes no network call. The OrgX key is never printed.
+- A wall definition can carry an optional `author` (a profile handle) for a rule contributed by pull request. No wall has one today.
+- `trail privacy` lists what `trail publish` sends.
+
 ## 0.10.0
 
 Workflow commands: what happened in the last session, a block for the pull request, and a tighter loop on fixes.
