@@ -83,6 +83,9 @@ const HELP = `orgx trail — see what your coding agents did and where they got 
   trail share <id>   a public page for a fix, measured across everyone who adopted it (--copy)
   trail card         create a shareable summary image, a share link and post text   (--copy · --open · --json)
                      --short leaves the picture rows out of the link, for places where a long URL looks bad
+  trail publish      opt in to a public profile page with your card and a README badge   (--handle <handle> · --dry-run · --no-adoptions · --short)
+                     sends the handle and the card's counts, after printing them; trail unpublish deletes the page
+  trail badge        the README badge Markdown for your published profile   (--metric rules|checked|relearn)
   trail archive      keep transcripts after Claude Code deletes them (30 days by default)   (--client claude|codex|all)
   trail privacy      what trail keeps, where, who can read it, and what each command sends   (--pii on|off)
   trail credits      the people whose work trail is built on, and where each idea lives in trail
@@ -302,6 +305,11 @@ else if (cmd === 'privacy') {
   else { const { privacyText, privacyReport } = await import('../src/privacy.mjs'); console.log(flag('json') ? JSON.stringify(privacyReport(), null, 1) : '\n' + privacyText(palette(opts.plain)) + '\n'); }
 }
 else if (cmd === 'credits') console.log('\n' + creditsText(palette(opts.plain)));
+else if (cmd === 'publish' || cmd === 'unpublish' || cmd === 'badge') {
+  const P = await import('../src/profile.mjs'); const base = val('base');
+  try { process.exitCode = cmd === 'publish' ? await P.publish({ handle: val('handle'), dryRun: flag('dry-run'), adoptions: !flag('no-adoptions'), short: flag('short'), base }) : cmd === 'unpublish' ? await P.unpublish({ base }) : await P.badge({ metric: val('metric'), base }); }
+  catch (e) { console.error(`trail ${cmd}: ${e.message}`); process.exitCode = 1; }
+}
 else if (cmd === 'card') {
   const r = writeCard(val('out'), { short: flag('short') });
   if (!r) { console.error('trail card: nothing has been read yet, so there is no card to make. Run `trail` to read your agent history, or `trail --demo` to see a made-up one.'); process.exitCode = 1; }

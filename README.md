@@ -57,6 +57,25 @@ npx -y @useorgx/trail mark <id> expected  # tell Trail a wall is not a problem
 
 Each scan result now opens with a **ratchet line**: how many adopted rules held with no recurrence since adoption, how many recurred, and how many walls are new since the last run. A rule is reported as held only on a like-for-like comparison. When the client or permission mode changed around it, it is listed as not judged. The first run has no earlier run to compare with, so it prints no new-wall count. When one of your walls matches a named fix, the "next" block offers `trail adopt <id>` with the rule it would write. A default scan stays offline, so no adopter count is shown there.
 
+## Public profile (opt in)
+
+Nothing is published unless you run `trail publish`. It needs an OrgX sign-in (`trail connect`).
+
+```bash
+npx -y @useorgx/trail publish --handle your-handle --dry-run  # print the exact body, send nothing
+npx -y @useorgx/trail publish --handle your-handle            # print it, then send it
+npx -y @useorgx/trail badge --metric checked                  # README badge Markdown
+npx -y @useorgx/trail unpublish                               # delete the page
+```
+
+**`trail publish --handle <handle>`** creates or updates a public page at `https://useorgx.com/trail/u/<handle>`. It sends two things: the handle, and the same card data a `trail card` link carries (counts, percentages and ids from fixed lists, with no project names, paths or prompts). It prints the exact JSON body before sending it, and `--dry-run` prints it and stops without any network call. `--short` leaves the picture rows out of the card. `--no-adoptions` keeps the named fixes you adopted off the page. Run it again to update the page; with no `--handle` it reuses the handle you already published. A handle is 3 to 32 characters: lowercase letters, digits and hyphens.
+
+**`trail badge`** prints the Markdown for a README badge that links to your page. `--metric rules`, `checked` or `relearn` picks what it shows.
+
+**`trail unpublish`** deletes the page, its card and its badge and frees the handle. Nothing on your machine changes.
+
+Without a sign-in, each of the three says how to sign in and exits without a network call. Your OrgX key is never printed.
+
 ## Example: find a repeated failure
 
 In a repository with local coding-agent history:
@@ -131,6 +150,7 @@ Local scanning, the demo, browser UI, and MCP require no account or paid model. 
 | `trail copy <id>` | copy a selected fix as a prompt, rule, or command |
 | `trail adopt <id>` | write a selected fix into AGENTS.md / CLAUDE.md as a marked block (`trail unadopt <id>` removes it). The block's first line names the fix, its public page for a named fix, and the removal command. It carries no counts, because a number written into a file goes out of date |
 | `trail mark <id> <verdict>` | your verdict on a wall or finding: `real`, `expected`, `wrong` or `missing-context`; local only (`--list`, `--clear`) |
+| `trail publish` | opt in to a public profile page with your card: sends a handle and the card's counts, after printing them (`--handle`, `--dry-run`, `--no-adoptions`, `--short`). `trail unpublish` deletes it; `trail badge` prints the README badge |
 | `trail receipt --pr` | a collapsible block for a pull request description: checks attempted and passed, walls avoided and hit; counts and named-wall names only (`--copy`, `--json`) |
 | `trail efficiency` | estimated spend with its coverage, the share lost to recoveries and repeated failures, top walls by cost (`--spend <usd>`, `--json`) |
 | `trail methods` | list, publish or remove a current human-ratified OrgX method in a selected repository's AGENTS.md or CLAUDE.md; preview until `--yes` |

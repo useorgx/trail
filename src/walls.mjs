@@ -2,7 +2,11 @@
 // everything else is grouped by a normalized error signature so new walls surface on their own.
 import { isOrgxContextCall } from './orgx-outputs.mjs';
 
-/** @typedef {{id:string,name:string,detect:(e:any)=>boolean,rule:string,kind:'agents'|'permissions'|'environment'}} Wall */
+/**
+ * `author` is optional: the public profile handle of the person who contributed the rule by pull request. The fix
+ * page credits it. No wall has one today (Trail wrote all of them).
+ * @typedef {{id:string,name:string,detect:(e:any)=>boolean,rule:string,kind:'agents'|'permissions'|'environment',author?:string}} Wall
+ */
 /** @type {Wall[]} */
 export const WALLS = [
   { id: 'orgx-context-unavailable', kind: 'environment', name: 'OrgX context could not be loaded', detect: (e) => e.err && !e.pending && isOrgxContextCall(e),

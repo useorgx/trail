@@ -32,6 +32,8 @@ export function privacyText(C) {
     `  trail sync              counts, move strings, PR numbers and observed OrgX artifact UUIDs; no text, no paths, no prompts`,
     `  trail sync --with-titles  adds thread titles${r.pii.on ? ' (masked by Privacy Filter first)' : ''}`,
     `  trail deepen            agent messages, reasoning and goal evidence, after a quote you confirm${r.pii.on ? '; personal data masked by Privacy Filter first' : ''}`,
+    `  trail publish           a handle you choose and the card's counts (the same data a card link carries); --dry-run prints it and sends nothing`,
+    `  trail unpublish / badge one request to remove, or look up, your published profile`,
     `  trail adopt / guard     nothing: they write a local file, with a backup`,
     `  trail last / efficiency / receipt --pr / mark   nothing: they read local files; marks and the last-run marker are two small files here`,
     '',
