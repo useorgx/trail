@@ -32,9 +32,30 @@ npx -y @useorgx/trail card
 
 It writes an image and a local page, then prints a share link and a ready-to-post X link. The link is the card: the counts are packed into the URL itself, so nothing is uploaded and nothing is stored. It holds your date range, which clients you use, session and thread counts, the tool calls spent relearning walls, two percentages, your work profile, the id of your top named wall, an estimated spend at list prices when your sessions carry token counts, and the coloured rows of recent moves. It holds no project names, prompts, paths or titles. Anyone who opens the link can read those counts, and the page labels them as self-reported. `trail card --short` leaves the coloured rows out, for a link of about 220 characters. `trail card --json` prints both links, their lengths and the file paths for scripts.
 
-Two numbers on the card are worth reading closely. "Changes checked" counts work where a test, typecheck, lint or build ran after the last change; shipping without one does not count. The dollar line is an estimate at list prices ([OpenRouter's public list](https://openrouter.ai/api/v1/models), dated in `src/prices.json`) and always says how many sessions it covers, such as "priced 1,131 of 2,182 sessions". Sessions whose logs carry no token counts, or whose model has no list price, are left out and never estimated. Claude Code subagent tokens count toward their session.
+Two numbers on the card are worth reading closely. "Changes checked" counts work where a test, typecheck, lint or build ran after the last change; shipping without one does not count. The dollar line is an estimate at list prices ([OpenRouter's public list](https://openrouter.ai/api/v1/models), dated in `src/prices.json`) and always says how many sessions it covers, such as "priced 1,131 of 2,182 sessions". Sessions whose logs carry no token counts, or whose model has no list price, are left out and never estimated. Claude Code subagent tokens count toward their session, including workflow subagents. Cache writes kept for an hour are priced at Anthropic's listed rate for them (2x the input price). Codex sessions are read from compressed rollouts (`.jsonl.zst`, Node 22.15 or later) and from `~/.codex/archived_sessions`, and each is priced from how far its own running token total moved, so a forked or resumed session does not count its parent's tokens again.
 
 Something wrong or missing? `npx -y @useorgx/trail feedback "what happened"` opens a prefilled GitHub issue with your message, the Trail and Node versions, your platform and which clients were found. Trail sends nothing; you submit the issue yourself.
+
+## Everyday commands
+
+These read local files and send nothing.
+
+```bash
+npx -y @useorgx/trail last                # the most recent session only
+npx -y @useorgx/trail receipt --pr --copy # a block for your pull request description
+npx -y @useorgx/trail efficiency          # where the estimated spend went
+npx -y @useorgx/trail mark <id> expected  # tell Trail a wall is not a problem
+```
+
+**`trail last`** reads only the newest session across every supported client, so it answers in about a second on a large history. It prints what the session was, how it ended, and the first step where it started repeating a failure: a named wall hit a second time, the same error again, or the same failing call run again. A failure that comes back after the agent edited a file counts as iteration, not a repeat. When the wall has a named fix, the line under it is the `trail adopt <id>` command. When nothing repeated, it says "no repeated failure in the last session". `--json` prints the same facts for scripts.
+
+**`trail receipt --pr`** prints a collapsible `<details>` block for a pull request description, counted from the agent sessions in the current repository and branch: checks attempted (test, typecheck, lint and build runs), checks passed, known walls avoided because of an adopted rule, and walls hit. It holds counts and named-wall names only, with no prompts, paths, code, project names or branch names. A wall counts as avoided only when it was hit in this repository before the rule was adopted and the sessions ran in the same client and permission mode as those earlier hits. A line whose number cannot be counted is left out, not printed as 0: sessions read by an older version carry no check counts and no branch, in which case the block covers the most recent session in the repository and says so. It reads new work first (`--no-scan` skips that), `--sessions N` widens it, and `--copy` puts the block on the clipboard. `trail receipts` (plural) is the separate list of Agent Work Receipts and is unchanged.
+
+**`trail efficiency`** is one screen: the estimated spend Trail could price with its coverage ("priced 1,131 of 2,182 sessions"), the share of it that went to recoveries and repeated failures, the three walls with the highest detour cost, and what adopted rules saved since adoption when that can be measured (a like-for-like before and after with at least 5 sessions on each side). `--spend <usd>` adds a total from another tool. It is labelled "your figure", Trail says how much of it Trail priced, and the detour share is applied to the priced part only, never to the rest.
+
+**`trail mark <wall-id|finding> <real|expected|wrong|missing-context> [note]`** records your verdict on a wall, or on a scan's closing finding (`unchecked`, `backtracks`). It is kept in `~/.orgx/trail/marks.json` and applied at once: walls marked `expected` or `wrong` leave the headline counts, the card, `trail walls` and the "next" block, and stay listed on a "marked" line. `real` and `missing-context` are recorded and change no count. `trail mark --list` shows every mark and `trail mark <id> --clear` removes one.
+
+Each scan result now opens with a **ratchet line**: how many adopted rules held with no recurrence since adoption, how many recurred, and how many walls are new since the last run. A rule is reported as held only on a like-for-like comparison. When the client or permission mode changed around it, it is listed as not judged. The first run has no earlier run to compare with, so it prints no new-wall count. When one of your walls matches a named fix, the "next" block offers `trail adopt <id>` with the rule it would write. A default scan stays offline, so no adopter count is shown there.
 
 ## Example: find a repeated failure
 
@@ -99,6 +120,7 @@ Local scanning, the demo, browser UI, and MCP require no account or paid model. 
 | | |
 | --- | --- |
 | `trail` | read new work, then open the explorer |
+| `trail last` | the most recent session only: what it was, how it ended, and the first step where it started repeating a failure (`--json`) |
 | `trail goals` | see each piece of work, its detours, how it ended, and where the agent changed course (`--json`) |
 | `trail receipts` | one [Agent Work Receipt](https://github.com/useorgx/agent-work-receipt) (v0.2) per piece of work: what was asked, whether each acceptance criterion was met and on what evidence, what was delivered, what checked it (`<id>`, `--json`, `--export file`). Each receipt also carries the review layer (`extensions['org.orgx.review/v1']`): every criterion quoted from the person's words with the message it came from, four kinds of proof per criterion (reviewed, tested, shown, seen live), the episodes of the work with stable ids tied to commits, and which layers of the record exist. OrgX renders it as the Work Receipt Review |
 | `trail workstreams` | pieces of work joined across sessions by a shared PR, branch, rarely touched files, a pasted id, or an explicit continuation; words alone never join (`<id>`, `--all`) |
@@ -107,7 +129,10 @@ Local scanning, the demo, browser UI, and MCP require no account or paid model. 
 | `trail deepen` | get more reliable outcomes. With your approval, Jev (TypeSafe's decision model) reads each step and piece of work. Trail marks an outcome corroborated when both reads agree at high confidence. The reads share Jev's step tags and are not independent; observed checks determine verification. Pay with OrgX credits after `trail connect`, or use your own OpenRouter key with `--key-file`. Trail shows a quote first and sends nothing until you confirm. |
 | `trail walls` | find a wall: a failure your agents keep hitting in separate sessions. Each wall includes a fix (`--json` for agents). |
 | `trail copy <id>` | copy a selected fix as a prompt, rule, or command |
-| `trail adopt <id>` | write a selected fix into AGENTS.md / CLAUDE.md as a marked block (`trail unadopt <id>` removes it) |
+| `trail adopt <id>` | write a selected fix into AGENTS.md / CLAUDE.md as a marked block (`trail unadopt <id>` removes it). The block's first line names the fix, its public page for a named fix, and the removal command. It carries no counts, because a number written into a file goes out of date |
+| `trail mark <id> <verdict>` | your verdict on a wall or finding: `real`, `expected`, `wrong` or `missing-context`; local only (`--list`, `--clear`) |
+| `trail receipt --pr` | a collapsible block for a pull request description: checks attempted and passed, walls avoided and hit; counts and named-wall names only (`--copy`, `--json`) |
+| `trail efficiency` | estimated spend with its coverage, the share lost to recoveries and repeated failures, top walls by cost (`--spend <usd>`, `--json`) |
 | `trail methods` | list, publish or remove a current human-ratified OrgX method in a selected repository's AGENTS.md or CLAUDE.md; preview until `--yes` |
 | `trail guard install` | stop known repeat failures before they happen in don't-ask runs |
 | `trail card` | create a shareable summary image, a share link that carries the counts itself, and post text (`--short`, `--json`) |

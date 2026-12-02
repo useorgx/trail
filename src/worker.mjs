@@ -26,7 +26,7 @@ parentPort.on('message', async ({ file, client }) => {
     // An unavailable native reader has not observed an empty source or a reset.
     if (s.available === false) { parentPort.postMessage({ ok: true, skip: true }); return; }
     const r = threadify(s);
-    const id = s.id || path.basename(file).replace(/\.gz$/, '').replace(/\.jsonl$/, '').slice(-36);
+    const id = s.id || path.basename(file).replace(/\.(gz|zst)$/, '').replace(/\.jsonl$/, '').slice(-36);
     const identity = await assignThreadIdentities({ file, client, id, events: s.ev, threads: r.threads, representation: s.format || client });
     if (identity.conflicts.length) throw new Error(`Thread identity conflicts for ${id}: ${JSON.stringify(identity.conflicts)}`);
     // Observe empty-source resets for identity allocation without storing an empty session.
@@ -59,12 +59,15 @@ parentPort.on('message', async ({ file, client }) => {
     const sub = client === 'claude' ? await readClaudeSubagentUsage(file, s.sideUsage) : []; const subCost = sub.length ? eventsCost(sub, s.model, client) : 0;
     const subTokens = sub.reduce((a, u) => a + tokensOf(u, client), 0); const mainCost = s.usage ? sessionCost(s, client) : null;
     const tagCounts = {}; for (const x of st) if (x.tag) tagCounts[x.tag] = (tagCounts[x.tag] || 0) + 1;
+    // Test, typecheck, lint and build runs, whenever they ran. Passed: finished without an error or failure text.
+    const checkRuns = st.filter((x) => x.kind === 'tool' && ['test', 'typecheck', 'lint', 'build'].includes(x.action) && x.result !== 'pending');
+    const checks = { attempted: checkRuns.length, passed: checkRuns.filter((x) => x.result === 'pass' || x.result === 'ok').length, failed: checkRuns.filter((x) => x.result === 'fail').length };
     const sess = {
       id, client, file,
-      project: (s.cwd || '').split('/').filter(Boolean).slice(-1)[0] || '—', cwd: s.cwd, model: s.model, mode: s.mode,
+      project: (s.cwd || '').split('/').filter(Boolean).slice(-1)[0] || '—', cwd: s.cwd, ...(s.branch ? { branch: s.branch } : {}), model: s.model, mode: s.mode,
       start: s.start, end: s.end, asks: s.ev.filter((e) => e.k === 'ask').length,
       tools: r.tools, errs: r.errs, denied: r.denied, compactions: r.compactions, steers: r.steers, walls: r.walls,
-      lang: { reasoning: lang.reasoning.length, full: full.length }, tags: tagCounts,
+      lang: { reasoning: lang.reasoning.length, full: full.length }, tags: tagCounts, checks,
       ...(s.usage ? { usage: s.usage, tokens: tokensOf(s.usage, client) + subTokens, cost: mainCost == null || subCost == null ? null : +(mainCost + subCost).toFixed(4) } : {}), ...(sub.length ? { subagents: { messages: sub.length, tokens: subTokens, cost: subCost } } : {}), ...(s.interrupts ? { interrupts: s.interrupts } : {}),
       goals: goals.map((g) => ({ id: g.id, root: g.root, title: g.title, origin: g.origin, threads: g.threads, episodes: g.episodes.map((e) => e.kind), spans: g.spans, outcome: g.outcome, status: g.status, backtracks: g.backtracks, conf: g.conf, ...(g.cost ? { cost: g.cost } : {}), ...(g.checkedAfterChange != null ? { checkedAfterChange: g.checkedAfterChange } : {}), ...(g.jev ? { jev: g.jev, agree: g.agree, corroborated: g.corroborated, corroboration: g.corroboration } : {}) })),
       threads: r.threads.map((t) => decide({ id: t.id, at: t.at, source_id: t.source_id, origin: t.origin, kind: t.kind, title: t.title, ask: t.ask, notes: t.notes, moves: t.moves, backs: t.backs, status: t.status, claim: t.claim, subj: t.subj, errs: t.errs, home: t.home, parent: t.parent, t0: t.t0, t1: t.t1, spans: t.spans || [], feat: t.feat, ...(t.orgx_artifacts?.length ? { orgx_artifacts: t.orgx_artifacts } : {}), ...(t.cost ? { cost: t.cost } : {}) })),

@@ -5,8 +5,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { loadSessions, loadAdoptions, HOME } from './store.mjs';
-import { corpus, threadMetrics } from './metrics.mjs';
+import { loadSessions, HOME } from './store.mjs';
+import { threadMetrics } from './metrics.mjs';
+import { readCorpus } from './marks.mjs';
 import { actionFor, effectText } from './actions.mjs';
 import { preventedCount } from './guard.mjs';
 import { clientLabel } from './clients.mjs';
@@ -34,7 +35,7 @@ function profile(sessions, T) {
 
 /** @returns the card's numbers, or null when nothing has been read yet (an empty store has no card). */
 export function cardData() {
-  const sessions = loadSessions(); const K = corpus(sessions, loadAdoptions()); const T = K.tot;
+  const sessions = loadSessions(); const K = readCorpus(sessions); const T = K.tot; // marks applied: a wall marked expected or wrong is not the headline
   if (!T.sessions || !T.threads) return null;
   const starts = sessions.map((s) => Date.parse(s.start)).filter(Number.isFinite).sort((a, b) => a - b);
   const first = starts[0], last = starts.at(-1);
