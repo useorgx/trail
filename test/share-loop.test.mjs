@@ -181,7 +181,7 @@ test('trail adopt <named wall> works on a clean machine and is recorded in the a
   assert.ok(!fs.existsSync(target), 'declining writes nothing');
   const r = cli(['adopt', 'denied-chain', '--to', target, '--yes'], env);
   assert.equal(r.status, 0, r.stderr); assert.match(r.stdout, /Wrote the fix/);
-  assert.match(fs.readFileSync(target, 'utf8'), /orgx-trail:denied-chain[^\n]*not yet seen on this machine[\s\S]*shell loops/);
+  assert.match(fs.readFileSync(target, 'utf8'), /orgx-trail:denied-chain[^\n]*remove with: trail unadopt denied-chain -->\n[\s\S]*shell loops/);
   const ledger = JSON.parse(fs.readFileSync(path.join(env.TRAIL_HOME, 'adoptions.json'), 'utf8'));
   assert.equal(ledger.length, 1); assert.equal(ledger[0].sig, 'denied-chain'); assert.equal(ledger[0].target, target); assert.equal(ledger[0].sessionsBefore, 0);
   assert.match(cli(['unadopt', 'denied-chain'], env).stdout, /Removed 1 block/);

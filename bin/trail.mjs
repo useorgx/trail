@@ -26,8 +26,8 @@ import { scanView } from '../src/ui/scanview.mjs';
 import { explore } from '../src/ui/explore.mjs';
 import { watch } from '../src/ui/watch.mjs';
 import { serve } from '../src/serve.mjs';
-import { loadSessions, loadAdoptions, P } from '../src/store.mjs';
-import { corpus } from '../src/metrics.mjs';
+import { loadSessions, P } from '../src/store.mjs';
+import { readCorpus, markedLine } from '../src/marks.mjs';
 import { unadopt, adopt, adoptPreview, targetsFor } from '../src/adopt.mjs';
 import { actionFor, effectText, copy, wallId } from '../src/actions.mjs';
 import { sync, connect } from '../src/sync.mjs';
@@ -66,12 +66,18 @@ const HELP = `orgx trail — see what your coding agents did and where they got 
   trail search <q>   search the ledger: text plus filters like outcome:blocked type:fix repo:x pr:12 conf:<0.6 unmet:tests
   trail review       questions about your own receipts only you can settle; answer with trail label
   trail taxonomy     the work types trail labels with, and what OrgX grows from them
+  trail last         the most recent session only: what it was, how it ended, where it started repeating a failure   (--json)
   trail goals        show each piece of work, its detours, its result, and each change of course   (--json)
+  trail receipt --pr a collapsible block for a pull request description: checks run, walls avoided and hit   (--copy · --json)
   trail walls        find a wall: a failure your agents keep hitting in separate sessions   (--json for agents)
+  trail mark <id> <real|expected|wrong|missing-context> [note]   your verdict on a wall or finding, kept on this machine
+                     expected and wrong leave the counts at once   (--list · <id> --clear)
+  trail efficiency   estimated spend, the share lost to recoveries and repeated failures, top walls by cost
+                     --spend <usd> adds a total from another tool, labelled as your figure   (--json)
   trail adopt <id>   write a selected fix into AGENTS.md / CLAUDE.md        (--to <file>)
   trail methods list|publish|remove  deliver a current ratified OrgX method (--workspace <id>; publish is preview until --yes)
   trail copy <id>    copy a selected fix: --as prompt (default) | rule | command
-  trail unadopt <id> remove a fix trail wrote into CLAUDE.md / AGENTS.md
+  trail unadopt <id> remove a fix trail wrote into CLAUDE.md / AGENTS.md   (--from <file> for a block with no local record)
   trail experiments  did your AGENTS.md / CLAUDE.md edits change agent behavior? (95% intervals)
   trail bench        test whether a model would repeat known failures (--models haiku,sonnet · --limit 10)
   trail share <id>   a public page for a fix, measured across everyone who adopted it (--copy)
@@ -176,7 +182,29 @@ else if (['receipts', 'workstreams', 'search', 'review', 'label', 'taxonomy'].in
     else { console.log(`\n${C.b}Work types${C.r} ${C.dim}(a fixed list, scored from the ask and what the agent did)${C.r}`); for (const w of WORK_TYPES) console.log(`  ${w.id.padEnd(12)} ${String(counts[w.id] || 0).padStart(5)}  ${C.dim}${w.about}${C.r}`); console.log(`  ${'follow_up'.padEnd(12)} ${String(counts.follow_up || 0).padStart(5)}  ${C.dim}short replies with nothing to inherit from${C.r}\n  ${'other'.padEnd(12)} ${String(counts.other || 0).padStart(5)}  ${C.dim}no signal${C.r}`);
       console.log(`\n  ${C.dim}Areas of your codebase are grown in OrgX from the whole team's receipts: trail sends the evidence (${t.area_candidates} candidate segments here), OrgX proposes areas, your team confirms, renames or merges them, and maps work to initiatives.${C.r}\n`); } }
 }
-else if (cmd === 'summary') { const K = corpus(loadSessions(), loadAdoptions()); console.log(JSON.stringify({ ...K.tot, walls: K.walls.slice(0, 20).map(({ list, ...w }) => w), weeks: K.weeks }, null, 1)); }
+else if (cmd === 'last') {
+  const { lastSession, lastText } = await import('../src/last.mjs'); const r = await lastSession({ client: opts.client });
+  console.log(flag('json') ? JSON.stringify(r, null, 1) : '\n' + lastText(r, palette(opts.plain)) + '\n');
+}
+else if (cmd === 'receipt') {
+  // Singular: the pull request block. `trail receipts` (plural) lists the Agent Work Receipts and is unchanged.
+  if (!flag('pr')) { console.error('trail receipt --pr prints a block for a pull request description (--copy to put it on the clipboard).\nFor one receipt per piece of work: trail receipts'); process.exitCode = 1; }
+  else {
+    const { prReceipt } = await import('../src/pr-receipt.mjs');
+    if (!flag('no-scan')) { const { scan } = await import('../src/scan.mjs'); try { await scan({}); } catch {} } // read new work first, quietly: the session that made this change is the newest one
+    const r = prReceipt({ limit: val('sessions') ? Math.max(1, +val('sessions') || 1) : undefined });
+    if (!r) { console.error('trail receipt --pr: no agent session was found for this repository, so there is nothing to count. Run it from the repository the agent worked in.'); process.exitCode = 1; }
+    else if (flag('json')) console.log(JSON.stringify(r.data, null, 1));
+    else { console.log(r.markdown); if (flag('copy')) console.error(copy(r.markdown) ? 'Copied to the clipboard.' : 'Could not reach the clipboard; the block is printed above.'); }
+  }
+}
+else if (cmd === 'mark') { const { markCommand } = await import('../src/marks.mjs'); try { const r = markCommand(argv.slice(1), { json: flag('json') }); (r.code ? console.error : console.log)(r.out); process.exitCode = r.code; } catch (e) { console.error(e.message); process.exitCode = 1; } }
+else if (cmd === 'efficiency') {
+  const { efficiencyData, efficiencyText, parseSpend } = await import('../src/efficiency.mjs'); const given = argv.includes('--spend'); const spend = parseSpend(val('spend'));
+  if (given && spend == null) { console.error('trail efficiency --spend needs a dollar amount, for example: trail efficiency --spend 1200'); process.exitCode = 1; }
+  else { const d = efficiencyData({ spend }); console.log(flag('json') ? JSON.stringify(d, null, 1) : '\n' + efficiencyText(d, palette(opts.plain)) + '\n'); }
+}
+else if (cmd === 'summary') { const K = readCorpus(); console.log(JSON.stringify({ ...K.tot, walls: K.walls.slice(0, 20).map(({ list, ...w }) => w), weeks: K.weeks }, null, 1)); }
 else if (cmd === 'connect') {
   try { const r = await connect({ base: val('base') });
     console.log(r.already ? `Already connected: using the OrgX key from ${r.credential}.` : `Connected: the wizard stored your key (${r.credential}).`);
@@ -197,9 +225,10 @@ else if (cmd === 'sync') {
   catch (e) { console.error(e.message); process.exitCode = 1; }
 }
 else if (cmd === 'walls' || cmd === 'adopt' || cmd === 'copy') {
-  const K = corpus(loadSessions(), loadAdoptions());
-  const walls = K.walls.map((w) => ({ id: wallId(w.sig), name: w.name, sessions: w.sessions, calls: w.calls, detour_usd: +(w.detourUsd || 0).toFixed(2), first: w.first, last: w.last, clients: w.clients, action: actionFor(w), effect: w.adopted ? { ...w.adopted, summary: effectText(w.adopted).text } : null, _w: w }));
-  const find = (id) => walls.find((w) => w.id === id) || walls.find((w) => w.id.startsWith(id || '§'));
+  const K = readCorpus();
+  const asRow = (w) => ({ id: wallId(w.sig), name: w.name, sessions: w.sessions, calls: w.calls, detour_usd: +(w.detourUsd || 0).toFixed(2), first: w.first, last: w.last, clients: w.clients, action: actionFor(w), effect: w.adopted ? { ...w.adopted, summary: effectText(w.adopted).text } : null, _w: w });
+  const walls = K.walls.map(asRow); const marked = K.marked.map(asRow); // marked expected or wrong: out of the list, still adoptable by id
+  const find = (id) => [...walls, ...marked].find((w) => w.id === id) || [...walls, ...marked].find((w) => w.id.startsWith(id || '§'));
   // A shared fix link sends people here before they have read anything. A named wall's fix lives in the catalog
   // (src/walls.mjs), so it can be adopted with no local history; there is just nothing to measure it against yet.
   const fromCatalog = async (id) => { const { wallById } = await import('../src/walls.mjs'); const c = wallById(id); if (!c) return null;
@@ -211,6 +240,8 @@ else if (cmd === 'walls' || cmd === 'adopt' || cmd === 'copy') {
       const { PRICE_SOURCE } = await import('../src/cost.mjs');
       for (const w of walls.slice(0, +(val('limit') || 15))) console.log(`${String(w.sessions).padStart(5)}  ${w.name}${w.detour_usd >= 0.01 ? `   ~$${w.detour_usd.toFixed(2)} in detours` : ''}\n       ${w.effect ? 'adopted · ' + w.effect.summary : 'trail copy ' + w.id + '   ·   trail adopt ' + w.id}`);
       console.log(`\n  sessions · wall · estimated cost of the recoveries it caused, at list prices (${PRICE_SOURCE})`);
+      const ml = markedLine(K); if (ml) console.log(`  ${ml}`);
+      console.log('  Not a real problem, or expected? trail mark <id> expected|wrong takes it out of the counts.');
     }
   } else {
     const w = find(argv[1]) || (cmd === 'adopt' ? await fromCatalog(argv[1]) : null);
@@ -298,6 +329,6 @@ else if (cmd === 'guard') {
   else if (sub === 'uninstall') console.log(uninstallGuard() ? 'Guard removed.' : 'Guard was not installed.');
   else { const st = guardStatus(); console.log(flag('json') ? JSON.stringify(st) : `Guard ${st.installed ? 'installed' : 'not installed'} · ${st.walls} walls guarded · trail stopped ${st.prevented} rediscoveries · ${st.settings}`); }
 }
-else if (cmd === 'unadopt') { const r = unadopt(argv[1]); console.log(r.length ? `Removed ${r.length} block(s): ${r.map((a) => a.target).join(', ')}` : 'Nothing adopted under that id.'); }
+else if (cmd === 'unadopt') { const r = unadopt(argv[1], val('from') ? { files: [val('from')] } : undefined); console.log(r.length ? `Removed ${r.length} block(s): ${r.map((a) => a.target).join(', ')}` : 'Nothing adopted under that id.'); }
 else if (!cmd) { await scanView(opts); if (process.stdout.isTTY && !opts.plain && loadSessions().length) { console.log('\n  Opening the explorer…'); await new Promise((r) => setTimeout(r, 700)); await explore(); } }
 else { console.log(HELP); process.exitCode = 1; }

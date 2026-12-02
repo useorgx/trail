@@ -33,6 +33,7 @@ export function privacyText(C) {
     `  trail sync --with-titles  adds thread titles${r.pii.on ? ' (masked by Privacy Filter first)' : ''}`,
     `  trail deepen            agent messages, reasoning and goal evidence, after a quote you confirm${r.pii.on ? '; personal data masked by Privacy Filter first' : ''}`,
     `  trail adopt / guard     nothing: they write a local file, with a backup`,
+    `  trail last / efficiency / receipt --pr / mark   nothing: they read local files; marks and the last-run marker are two small files here`,
     '',
     `${C.b}Personal-data masking${C.r}  ${r.pii.on ? `${C.teal}on${C.r}` : 'off'} · OpenAI Privacy Filter ${r.pii.opf ? `found (${r.pii.opf})` : 'not installed'}`,
     `  ${r.pii.on ? 'Names, emails, phones, addresses and account numbers are masked locally before sync --with-titles and deepen.' : 'Turn on with `trail privacy --pii on` (needs: pip install git+https://github.com/openai/privacy-filter).'}`,
