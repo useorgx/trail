@@ -76,6 +76,7 @@ const HELP = `orgx trail — see what your coding agents did and where they got 
   trail bench        test whether a model would repeat known failures (--models haiku,sonnet · --limit 10)
   trail share <id>   a public page for a fix, measured across everyone who adopted it (--copy)
   trail card         create a shareable summary image, a share link and post text   (--copy · --open · --json)
+                     --short leaves the picture rows out of the link, for places where a long URL looks bad
   trail archive      keep transcripts after Claude Code deletes them (30 days by default)   (--client claude|codex|all)
   trail privacy      what trail keeps, where, who can read it, and what each command sends   (--pii on|off)
   trail credits      the people whose work trail is built on, and where each idea lives in trail
@@ -199,6 +200,11 @@ else if (cmd === 'walls' || cmd === 'adopt' || cmd === 'copy') {
   const K = corpus(loadSessions(), loadAdoptions());
   const walls = K.walls.map((w) => ({ id: wallId(w.sig), name: w.name, sessions: w.sessions, calls: w.calls, detour_usd: +(w.detourUsd || 0).toFixed(2), first: w.first, last: w.last, clients: w.clients, action: actionFor(w), effect: w.adopted ? { ...w.adopted, summary: effectText(w.adopted).text } : null, _w: w }));
   const find = (id) => walls.find((w) => w.id === id) || walls.find((w) => w.id.startsWith(id || '§'));
+  // A shared fix link sends people here before they have read anything. A named wall's fix lives in the catalog
+  // (src/walls.mjs), so it can be adopted with no local history; there is just nothing to measure it against yet.
+  const fromCatalog = async (id) => { const { wallById } = await import('../src/walls.mjs'); const c = wallById(id); if (!c) return null;
+    const w = { sig: c.id, named: true, name: c.name, sessions: 0, calls: 0, detourUsd: 0, clients: {}, projects: {}, list: [], samples: [] };
+    return { id: wallId(c.id), name: c.name, sessions: 0, calls: 0, action: actionFor(w), effect: null, noBaseline: true, _w: w }; };
   if (cmd === 'walls') {
     if (flag('json')) console.log(JSON.stringify(walls.map(({ _w, ...w }) => w), null, 1));
     else {
@@ -207,11 +213,12 @@ else if (cmd === 'walls' || cmd === 'adopt' || cmd === 'copy') {
       console.log(`\n  sessions · wall · estimated cost of the recoveries it caused, at list prices (${PRICE_SOURCE})`);
     }
   } else {
-    const w = find(argv[1]);
+    const w = find(argv[1]) || (cmd === 'adopt' ? await fromCatalog(argv[1]) : null);
     if (!w) { console.error(`No wall matches "${argv[1] || ''}". See: trail walls`); process.exitCode = 1; }
     else if (cmd === 'copy') { const as = val('as') || 'prompt'; const text = w.action[as] ?? w.action.prompt; console.log(copy(text) ? `Copied the ${as} for “${w.name}”.` : text); }
     else {
       const to = val('to') || targetsFor(w._w)[0]?.file; const pv = adoptPreview(w._w, to);
+      if (w.noBaseline) console.log(`\n  “${w.name}” has not been seen on this machine, so there is no local baseline yet.\n  You can adopt the fix now; trail can measure its effect only once it has read sessions from before and after (run \`trail\`).`);
       console.log(`\n  ${pv.replaces ? 'Replace the block in' : pv.exists ? 'Append to' : 'Create'} ${to}:\n${pv.block.trim().split('\n').map((l) => '    + ' + l).join('\n')}\n  ${pv.exists ? 'A copy of the current file is kept in ~/.orgx/trail/backup. ' : ''}Remove it any time: trail unadopt ${pv.id}   (other files: --to <path>)`);
       let ok = flag('yes'); if (!ok && process.stdin.isTTY) { const rl = (await import('node:readline')).createInterface({ input: process.stdin, output: process.stdout }); ok = /^y(es)?$/i.test((await new Promise((res) => rl.question('  Write it? [y/N] ', res))).trim()); rl.close(); }
       if (ok) { const r = adopt(w._w, to); console.log(`  Wrote the fix for “${w.name}” into ${r.target}`); } else console.log('  Nothing written.' + (process.stdin.isTTY ? '' : ' Pass --yes to write without asking.'));
@@ -227,7 +234,7 @@ else if (cmd === 'experiments') {
     console.log(`\n${r.at.slice(0, 10)}  ${r.repo}  ${r.kind}: ${r.what}  (${r.ref})`);
     if (r.n_before < 5 || r.n_after < 5) { console.log(`  not enough comparable sessions yet (${r.n_before} before / ${r.n_after} after as ${r.mode}, needs 5 each)`); continue; }
     console.log(`  compared as ${r.mode}: ${r.n_before} sessions before, ${r.n_after} after`);
-    if (r.confounded) console.log(`  ⚠ confounded: most sessions after this ran in a different permission mode than before`);
+    if (r.confounded) console.log(`  ⚠ confounded: most sessions after this ran in a different permission mode than before`); // experiments already compares within one client
     for (const [k, m] of Object.entries(r.metrics)) { const f = (x) => (k === 'backtracks' ? x.toFixed(2) : `${(x * 100).toFixed(1)}%`); const d = (x) => (k === 'backtracks' ? (x >= 0 ? '+' : '') + x.toFixed(2) : (x >= 0 ? '+' : '') + (x * 100).toFixed(1) + 'pt');
       console.log(`  ${METRICS[k].label.padEnd(40)} ${f(m.before)} → ${f(m.after)}   ${d(m.diff)} [${d(m.lo)}, ${d(m.hi)}]  ${m.detectable ? (m.improved ? '✓ better' : '✗ worse') : 'no detectable change'}`); }
   } }
@@ -265,13 +272,13 @@ else if (cmd === 'privacy') {
 }
 else if (cmd === 'credits') console.log('\n' + creditsText(palette(opts.plain)));
 else if (cmd === 'card') {
-  const r = writeCard(val('out'));
+  const r = writeCard(val('out'), { short: flag('short') });
   if (!r) { console.error('trail card: nothing has been read yet, so there is no card to make. Run `trail` to read your agent history, or `trail --demo` to see a made-up one.'); process.exitCode = 1; }
-  else if (flag('json')) console.log(JSON.stringify({ link: r.link, svgPath: r.svgPath, png: r.png, htmlPath: r.htmlPath, text: r.text }, null, 1));
+  else if (flag('json')) console.log(JSON.stringify({ link: r.link, fullLink: r.fullLink, fullLength: r.fullLink.length, shortLink: r.shortLink, shortLength: r.shortLink.length, svgPath: r.svgPath, png: r.png, htmlPath: r.htmlPath, text: r.text }, null, 1));
   else {
   console.log('\n' + cardTerminal(r.d, palette(opts.plain)) + '\n');
   console.log(`  image  ${r.png || r.svgPath}\n  page   ${r.htmlPath}`);
-  console.log(`\n  link   ${r.link}\n  ${LINK_TRUST}\n\n  post   ${r.intent}`);
+  console.log(`\n  link   ${r.link}\n  ${LINK_TRUST}${flag('short') ? '' : `\n  (trail card --short gives a ${r.shortLink.length}-character link without the picture rows)`}\n\n  post   ${r.intent}`);
   if (flag('copy')) console.log(copy(r.text) ? '  Copied the post text.' : `\n${r.text}`); else console.log(`\n  ${r.text.split('\n')[0]}\n  (trail card --copy puts the post text on your clipboard)`);
   if (flag('open') && process.platform === 'darwin') (await import('node:child_process')).execFile('open', [r.htmlPath]);
   }

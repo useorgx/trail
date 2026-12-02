@@ -12,7 +12,7 @@ const encode = (payload) => zlib.deflateRawSync(Buffer.from(JSON.stringify(paylo
 export const shareBase = () => (process.env.TRAIL_SHARE_BASE || 'https://useorgx.com').replace(/\/+$/, '');
 
 /** The v1 payload for a card (see cardData in card.mjs for the raw fields). */
-export function cardPayload(d) {
+export function cardPayload(d, { art = true } = {}) {
   const p = {
     v: 1,
     d: [int(d.days[0], 0, 1e6), int(d.days[1], 0, 1e6)],
@@ -23,13 +23,16 @@ export function cardPayload(d) {
   };
   if (d.wall?.id && wallById(d.wall.id)) p.w = [d.wall.id, int(d.wall.sessions, 0, 1e9)];
   if (d.cost?.priced > 0) p.u = [int(d.cost.usd, 0, 1e12), int(d.cost.detour, 0, 1e12), int(d.cost.priced, 1, 1e9)];
-  p.a = d.rows.slice(-ART_ROWS).map((m) => String(m).slice(-ART_COLS).replace(/[^prchsdXD]/g, 'p'));
+  p.a = !art ? [] : d.rows.slice(-ART_ROWS).map((m) => String(m).slice(-ART_COLS).replace(/[^prchsdXD]/g, 'p'));
   return p;
 }
 
-/** @returns {string} https://useorgx.com/trail/card/<data>, with <data> at most LINK_MAX characters (`max` is for tests). */
-export function cardLink(d, max = LINK_MAX) {
-  const p = cardPayload(d); let data = encode(p);
+/**
+ * @returns {string} https://useorgx.com/trail/card/<data>, with <data> at most LINK_MAX characters.
+ * `art: false` leaves the art rows out ("a": []) for a link a few hundred characters long. `max` is for tests.
+ */
+export function cardLink(d, { art = true, max = LINK_MAX } = {}) {
+  const p = cardPayload(d, { art }); let data = encode(p);
   while (data.length > max && p.a.length) { p.a.shift(); data = encode(p); }
   if (data.length > max) throw new Error('trail card: the link payload does not fit.');
   return `${shareBase()}/trail/card/${data}`;

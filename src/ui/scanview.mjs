@@ -9,6 +9,7 @@ import { ruleFor } from '../adopt.mjs';
 import { headline, expiringSoon } from '../headline.mjs';
 import { claudeRetention } from '../privacy.mjs';
 import { CLIENTS, CLIENT_NAMES } from '../clients.mjs';
+import { coverage } from '../cost.mjs';
 
 export async function scanView(opts) {
   const C = palette(opts.plain); const out = process.stdout; const live = !C.plain && out.isTTY;
@@ -70,7 +71,9 @@ export async function scanView(opts) {
   }
   say(`  ${C.b}${res.todo ? `Read ${fmt(res.todo)} sessions (${fmt(res.bytes / 1e6)} MB) in ${res.secs.toFixed(1)}s` : 'Up to date. Nothing new since the last read.'}${C.r}${C.mid} · $0.00 · nothing left this machine${C.r}`);
   const K2 = corpus(all, loadAdoptions());
-  if (K2.tot.pricedSessions) say(`  ${C.mid}Estimated spend at list prices: ${C.ink}$${fmt(Math.round(K2.tot.costUsd))}${C.mid} across ${fmt(K2.tot.pricedSessions)} sessions; ${C.coral}$${fmt(Math.round(K2.tot.detourUsd))}${C.mid} of it on recoveries and repeated failures. (Your plan may bill differently.)${C.r}`);
+  if (K2.tot.pricedSessions) say(`  ${C.mid}Estimated spend at list prices: ${C.ink}$${fmt(Math.round(K2.tot.costUsd))}${C.mid}, ${coverage(K2.tot.pricedSessions, K2.tot.sessions)}; ${C.coral}$${fmt(Math.round(K2.tot.detourUsd))}${C.mid} of it on recoveries and repeated failures. (Your plan may bill differently.)${C.r}`);
+  const unlisted = Object.values(K2.tot.unpricedModels).reduce((a, n) => a + n, 0);
+  if (K2.tot.pricedSessions && (K2.tot.noTokenSessions || unlisted)) say(`  ${C.dim}Not priced: ${[K2.tot.noTokenSessions ? `${fmt(K2.tot.noTokenSessions)} sessions whose logs carry no token counts` : '', unlisted ? `${fmt(unlisted)} on models with no list price yet` : ''].filter(Boolean).join(', ')}.${C.r}`);
   if (h) say(`  ${C.ink}${h.text}${C.r}`);
   // Claude Code deletes transcripts after cleanupPeriodDays (default 30). Say so while it can still be changed.
   const soon = expiringSoon(all);

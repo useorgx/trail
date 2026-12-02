@@ -12,6 +12,7 @@ import { preventedCount } from './guard.mjs';
 import { clientLabel } from './clients.mjs';
 import { wallById } from './walls.mjs';
 import { cardLink, postIntent } from './card-link.mjs';
+import { coverage } from './cost.mjs';
 
 const C = { bg: '#0B0C0E', ink: '#ECEDEE', mid: '#A7ACB3', dim: '#6C727A', line: '#1C1F24', lime: '#BFFF00', teal: '#2DD4BF', coral: '#FF7A66', iris: '#8B8CFF', amber: '#F5B700' };
 const MOVE = { p: C.dim, r: '#4A4F57', c: C.lime, h: C.teal, s: C.ink, d: C.iris, X: C.coral, D: C.coral };
@@ -42,9 +43,9 @@ export function cardData() {
   // The art: recent threads that actually did something (changes, checks, ships), not pure reading.
   const recent = sessions.slice(-600).flatMap((s) => s.threads).filter((t) => t.moves.length >= 8 && (t.moves.match(/[chsX]/g) || []).length >= 3).slice(-46).map((t) => t.moves.slice(-96));
   return {
-    range: `${new Date(first).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} – ${new Date(last).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`,
+    range: `${new Date(first).toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(new Date(first).getFullYear() !== new Date(last).getFullYear() ? { year: 'numeric' } : {}) })} – ${new Date(last).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`,
     days: [Math.floor(first / 864e5), Math.floor(last / 864e5)],
-    clients: Object.keys(T.byClient), sessions: T.sessions, threads: T.threads, tools: T.tools,
+    clients: Object.keys(T.byClient).sort((a, b) => T.byClient[b].sessions - T.byClient[a].sessions), sessions: T.sessions, threads: T.threads, tools: T.tools,
     relearn: T.rediscoveryCalls, outcome: T.outcome / T.threads, checked: T.verified / Math.max(T.changed, 1), discoveries: T.discovery,
     profile: profile(sessions, T), prevented: preventedCount(),
     // id only for a named wall: walls grouped from your own error text never go in the link.
@@ -57,14 +58,16 @@ export function cardData() {
 }
 
 /** Dollars, only when sessions carry a price: an estimate at list prices, never a bill. */
-export const costLine = (d) => (d.cost ? `$${fmt(d.cost.detour)} of an estimated $${fmt(d.cost.usd)} went to recoveries and repeated failures (${fmt(d.cost.priced)} priced sessions, list prices)` : '');
+/** Client names for the card, most used first, one per product; long lists end in "+ N more" so the header fits. */
+const clientNames = (d) => { const n = [...new Set(d.clients.map((c) => clientLabel(c).replace(/ agent$/, '')))]; return n.length > 3 ? `${n.slice(0, 2).join(' + ')} + ${n.length - 2} more` : n.join(' + '); };
+export const costLine = (d) => (d.cost ? `$${fmt(d.cost.detour)} of an estimated $${fmt(d.cost.usd)} went to recoveries and repeated failures (${coverage(d.cost.priced, d.sessions)}, list prices)` : '');
 
 export function svg(d) {
   const W = 1200, H = 630, P = 64;
   // Signature art: your threads as rows of cells in their own column; every card is different because every trail is.
   const cell = 7, step = 9, x0 = 780, y0 = 92, cols = Math.floor((W - P - x0) / step); let art = '';
   d.rows.slice(-42).forEach((m, r) => { [...m.slice(-cols)].forEach((ch, i) => { art += `<rect x="${x0 + i * step}" y="${y0 + r * step}" width="${cell}" height="${cell}" rx="1.5" fill="${MOVE[ch] || C.dim}"/>`; }); });
-  const clients = d.clients.map(clientLabel).join(' + ');
+  const clients = clientNames(d); const [spent, covered] = costLine(d).split(' (');
   const t = (x, y, s, size, fill, weight = 400, family = 'mono', extra = '') => `<text x="${x}" y="${y}" font-family="${family === 'mono' ? "ui-monospace, 'SF Mono', Menlo, monospace" : "system-ui, -apple-system, 'Segoe UI', sans-serif"}" font-size="${size}" font-weight="${weight}" fill="${fill}" ${extra}>${esc(s)}</text>`;
   const bottom = d.proof ? `fix that worked · ${d.proof.effect}` : d.prevented ? `trail stopped ${fmt(d.prevented)} rediscoveries before they happened` : d.wall ? `top wall · ${d.wall.name} · hit in ${fmt(d.wall.sessions)} sessions` : '';
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
@@ -79,9 +82,9 @@ ${t(P, 240, 'tool calls my agents spent relearning', 24, C.ink, 400, 'sans')}
 ${t(P, 272, 'walls they had already hit', 24, C.ink, 400, 'sans')}
 ${t(P, 326, `${fmt(d.sessions)} sessions · ${fmt(d.threads)} threads`, 17, C.mid)}
 ${t(P, 352, `${pct(d.outcome)} reached an outcome · ${pct(d.checked)} of changes checked`, 17, C.mid)}
-${d.cost ? t(P, 378, costLine(d), 14, C.mid, 400, 'sans') : ''}
-${t(P, d.cost ? 422 : 404, d.profile.name, 26, C.lime, 600, 'sans')}
-${t(P, d.cost ? 448 : 432, d.profile.short, 16, C.mid)}
+${d.cost ? t(P, 378, spent, 15, C.mid, 400, 'sans') + t(P, 398, covered.slice(0, -1), 13, C.dim, 400, 'sans') : ''}
+${t(P, d.cost ? 434 : 404, d.profile.name, 26, C.lime, 600, 'sans')}
+${t(P, d.cost ? 458 : 432, d.profile.short, 16, C.mid)}
 <line x1="${P}" y1="476" x2="${x0 - 40}" y2="476" stroke="${C.line}"/>
 ${t(P, 510, bottom, 17, d.proof ? C.teal : C.ink, 400, 'sans')}
 ${t(P, 566, 'npx @useorgx/trail', 20, C.lime, 600)}
@@ -109,7 +112,7 @@ export function terminal(d, P) {
 }
 
 export function shareText(d) {
-  return `My coding agents spent ${fmt(d.relearn)} tool calls relearning walls they'd already hit (${fmt(d.sessions)} ${d.clients.map(clientLabel).join(' + ')} sessions).${d.wall ? ` The top one: "${d.wall.name}", in ${fmt(d.wall.sessions)} sessions.` : ''}\n\nFound in ~40s, locally: npx @useorgx/trail`;
+  return `My coding agents spent ${fmt(d.relearn)} tool calls relearning walls they'd already hit (${fmt(d.sessions)} ${clientNames(d)} sessions).${d.wall ? ` The top one: "${d.wall.name}", in ${fmt(d.wall.sessions)} sessions.` : ''}\n\nFound in ~40s, locally: npx @useorgx/trail`;
 }
 
 export const LINK_TRUST = 'The link is the card: counts only, no project names, nothing uploaded or stored.';
@@ -138,14 +141,14 @@ function renderPng(svgPath, out) {
   return null;
 }
 
-/** Writes the card files. Returns null on an empty store. `png: false` skips the slow render (the explorer uses it). */
-export function writeCard(outDir = path.join(HOME, 'card'), { png: wantPng = true } = {}) {
+/** Writes the card files. Returns null on an empty store. `png: false` skips the slow render (the explorer uses it). `short` picks the link without art rows. */
+export function writeCard(outDir = path.join(HOME, 'card'), { png: wantPng = true, short = false } = {}) {
   const d = cardData(); if (!d) return null;
-  fs.mkdirSync(outDir, { recursive: true }); const link = cardLink(d); const text = shareText(d);
+  fs.mkdirSync(outDir, { recursive: true }); const fullLink = cardLink(d); const shortLink = cardLink(d, { art: false }); const link = short ? shortLink : fullLink; const text = shareText(d);
   const svgPath = path.join(outDir, 'trail-card.svg'); fs.writeFileSync(svgPath, svg(d));
   let png = null;
   if (wantPng) png = renderPng(svgPath, path.join(outDir, 'trail-card.png'));
   const html = `<!doctype html><meta charset="utf-8"><title>My trail</title><style>body{margin:0;background:#0B0C0E;color:#ECEDEE;font:15px system-ui;display:grid;place-items:center;min-height:100vh;gap:16px;padding:24px}svg{max-width:100%;height:auto;border-radius:12px}textarea,input{box-sizing:border-box;width:min(1200px,100%);background:#121417;color:#ECEDEE;border:1px solid #2a2e35;border-radius:8px;padding:10px;font:14px system-ui}textarea{height:110px}p{margin:0;color:#A7ACB3}button{all:unset;cursor:pointer;background:#BFFF00;color:#111;font-weight:600;padding:8px 14px;border-radius:7px}</style>${svg(d)}<textarea id="t">${esc(shareText(d))}</textarea><button onclick="navigator.clipboard.writeText(document.getElementById('t').value);this.textContent='Copied'">Copy post text</button><input id="l" readonly value="${esc(link)}"><p>${esc(LINK_TRUST)}</p><button onclick="navigator.clipboard.writeText(document.getElementById('l').value);this.textContent='Copied'">Copy link</button>`;
   const htmlPath = path.join(outDir, 'trail-card.html'); fs.writeFileSync(htmlPath, html);
-  return { d, svgPath, png, htmlPath, text, link, intent: postIntent(text, link) };
+  return { d, svgPath, png, htmlPath, text, link, fullLink, shortLink, intent: postIntent(text, link) };
 }
