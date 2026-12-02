@@ -22,6 +22,18 @@ Use `1`–`5` to switch views and `q` to exit. The demo reads no local session h
 
 To analyze your own history, run `npx -y @useorgx/trail`. It reads the supported clients' local history and opens the terminal explorer; no model is needed. Uploads and paid analysis are separate, explicit actions.
 
+## Share it
+
+After a scan, make a card of your own numbers:
+
+```bash
+npx -y @useorgx/trail card
+```
+
+It writes an image and a local page, then prints a share link and a ready-to-post X link. The link is the card: the counts are packed into the URL itself, so nothing is uploaded and nothing is stored. It holds your date range, which clients you use, session and thread counts, the tool calls spent relearning walls, two percentages, your work profile, the id of your top named wall, an estimated spend at list prices when your sessions carry token counts, and the coloured rows of recent moves. It holds no project names, prompts, paths or titles. Anyone who opens the link can read those counts, and the page labels them as self-reported. `trail card --json` prints the link and file paths for scripts.
+
+Something wrong or missing? `npx -y @useorgx/trail feedback "what happened"` opens a prefilled GitHub issue with your message, the Trail and Node versions, your platform and which clients were found. Trail sends nothing; you submit the issue yourself.
+
 ## Example: find a repeated failure
 
 In a repository with local coding-agent history:
@@ -96,7 +108,8 @@ Local scanning, the demo, browser UI, and MCP require no account or paid model. 
 | `trail adopt <id>` | write a selected fix into AGENTS.md / CLAUDE.md as a marked block (`trail unadopt <id>` removes it) |
 | `trail methods` | list, publish or remove a current human-ratified OrgX method in a selected repository's AGENTS.md or CLAUDE.md; preview until `--yes` |
 | `trail guard install` | stop known repeat failures before they happen in don't-ask runs |
-| `trail card` | create a shareable summary image and post text |
+| `trail card` | create a shareable summary image, a share link that carries the counts itself, and post text (`--json`) |
+| `trail feedback "message"` | open a prefilled GitHub issue; Trail sends nothing (`--no-open` prints the link only) |
 | `trail share <id>` | a public page for a fix, measured across everyone who adopted it |
 | `trail experiments` | did your AGENTS.md / CLAUDE.md edits change agent behavior? (95% intervals) |
 | `trail bench` | test whether a model would repeat known failures, with and without your rules |

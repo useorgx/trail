@@ -34,7 +34,8 @@ import { sync, connect } from '../src/sync.mjs';
 import { experiments, METRICS } from '../src/experiments.mjs';
 import { bench } from '../src/bench.mjs';
 import { shareFor } from '../src/share.mjs';
-import { writeCard, terminal as cardTerminal } from '../src/card.mjs';
+import { writeCard, terminal as cardTerminal, LINK_TRUST } from '../src/card.mjs';
+import { CLIENTS, CLIENT_NAMES } from '../src/clients.mjs';
 import { palette } from '../src/ui/term.mjs';
 import { creditsText } from '../src/credits.mjs';
 import { guardStatus, installGuard, uninstallGuard, preventedCount } from '../src/guard.mjs';
@@ -48,6 +49,7 @@ const val = (k) => { const i = argv.indexOf('--' + k); return i >= 0 ? argv[i + 
 const opts = { since: val('since') ? new Date(val('since')) : undefined, client: val('client'), rebuild: flag('rebuild'), plain: flag('plain'), receipts: flag('receipts'), base: val('base') };
 
 const HELP = `orgx trail — see what your coding agents did and where they got stuck. Local, no model, no upload.
+  Reads ${CLIENT_NAMES.slice(0, -1).join(', ')} and ${CLIENT_NAMES.at(-1)}.
 
   trail              read new work, then open the explorer
   trail scan         read new work only (add --rebuild to reread everything)
@@ -73,10 +75,11 @@ const HELP = `orgx trail — see what your coding agents did and where they got 
   trail experiments  did your AGENTS.md / CLAUDE.md edits change agent behavior? (95% intervals)
   trail bench        test whether a model would repeat known failures (--models haiku,sonnet · --limit 10)
   trail share <id>   a public page for a fix, measured across everyone who adopted it (--copy)
-  trail card         create a shareable summary image + post text   (--copy · --open)
+  trail card         create a shareable summary image, a share link and post text   (--copy · --open · --json)
   trail archive      keep transcripts after Claude Code deletes them (30 days by default)   (--client claude|codex|all)
   trail privacy      what trail keeps, where, who can read it, and what each command sends   (--pii on|off)
   trail credits      the people whose work trail is built on, and where each idea lives in trail
+  trail feedback     tell us what was wrong or missing: opens a prefilled GitHub issue   ("message" · --no-open)
   trail mcp          give your agents tools for reading trail data (claude mcp add trail -- npx -y @useorgx/trail mcp)
   trail guard        stop known repeat failures before they happen   (install | uninstall | status)
   trail connect      sign in to OrgX through the OrgX wizard (the one sign-in every OrgX tool shares)
@@ -85,7 +88,8 @@ const HELP = `orgx trail — see what your coding agents did and where they got 
                      --receipts sends Agent Work Receipts instead (includes asks and summaries; redacted; opt-in)
 
   Colour-blind palette: TRAIL_PALETTE=cb
-  --since 2026-09-01   --client claude|codex|opencode|cursor   --plain   --rebuild
+  --since 2026-09-01   --client ${Object.keys(CLIENTS).join('|')}   --plain   --rebuild
+  --version   --help
   Data: ${P.sessions}`;
 
 if (cmd === 'methods') {
@@ -93,7 +97,8 @@ if (cmd === 'methods') {
   try { console.log(JSON.stringify(await methodsCommand(argv.slice(1)), null, 2)); }
   catch (error) { process.stderr.write(`trail methods: ${error.message}\n`); process.exitCode = 1; }
 }
-else if (flag('help') || cmd === 'help') console.log(HELP);
+else if (flag('version') || argv[0] === '-v') { const { trailVersion } = await import('../src/feedback.mjs'); console.log(trailVersion()); }
+else if (flag('help') || argv[0] === '-h' || cmd === 'help') console.log(HELP);
 else if (flag('demo') || cmd === 'demo') { const { demo } = await import('../src/demo.mjs'); await demo(fileURLToPath(import.meta.url)); }
 else if (cmd === 'scan') await scanView(opts);
 else if (cmd === 'explore') await explore();
@@ -261,10 +266,24 @@ else if (cmd === 'privacy') {
 else if (cmd === 'credits') console.log('\n' + creditsText(palette(opts.plain)));
 else if (cmd === 'card') {
   const r = writeCard(val('out'));
+  if (!r) { console.error('trail card: nothing has been read yet, so there is no card to make. Run `trail` to read your agent history, or `trail --demo` to see a made-up one.'); process.exitCode = 1; }
+  else if (flag('json')) console.log(JSON.stringify({ link: r.link, svgPath: r.svgPath, png: r.png, htmlPath: r.htmlPath, text: r.text }, null, 1));
+  else {
   console.log('\n' + cardTerminal(r.d, palette(opts.plain)) + '\n');
   console.log(`  image  ${r.png || r.svgPath}\n  page   ${r.htmlPath}`);
+  console.log(`\n  link   ${r.link}\n  ${LINK_TRUST}\n\n  post   ${r.intent}`);
   if (flag('copy')) console.log(copy(r.text) ? '  Copied the post text.' : `\n${r.text}`); else console.log(`\n  ${r.text.split('\n')[0]}\n  (trail card --copy puts the post text on your clipboard)`);
   if (flag('open') && process.platform === 'darwin') (await import('node:child_process')).execFile('open', [r.htmlPath]);
+  }
+}
+else if (cmd === 'feedback') {
+  // No network: trail builds the issue URL and the person submits it on GitHub. Client ids only, no paths.
+  const { feedbackUrl, openUrl } = await import('../src/feedback.mjs'); const { discover } = await import('../src/store.mjs');
+  let clients = loadSessions().map((s) => s.client); try { clients = clients.concat(discover().map((f) => f.client)); } catch {}
+  const url = feedbackUrl(argv.slice(1).filter((a) => !a.startsWith('--')).join(' '), { clients });
+  const open = process.stdout.isTTY && !flag('no-open');
+  console.log(`\n  ${url}\n\n  ${open ? 'Opening a prefilled GitHub issue.' : 'Open this link to file a prefilled GitHub issue.'} Trail sends nothing; you review and submit it on GitHub.\n  It includes your message, the trail and Node versions, your platform and which clients were found (ids only).`);
+  if (open) openUrl(url);
 }
 else if (cmd === 'guard') {
   const sub = argv[1] || 'status';
@@ -273,5 +292,5 @@ else if (cmd === 'guard') {
   else { const st = guardStatus(); console.log(flag('json') ? JSON.stringify(st) : `Guard ${st.installed ? 'installed' : 'not installed'} · ${st.walls} walls guarded · trail stopped ${st.prevented} rediscoveries · ${st.settings}`); }
 }
 else if (cmd === 'unadopt') { const r = unadopt(argv[1]); console.log(r.length ? `Removed ${r.length} block(s): ${r.map((a) => a.target).join(', ')}` : 'Nothing adopted under that id.'); }
-else if (!cmd) { await scanView(opts); if (process.stdout.isTTY && !opts.plain) { console.log('\n  Opening the explorer…'); await new Promise((r) => setTimeout(r, 700)); await explore(); } }
+else if (!cmd) { await scanView(opts); if (process.stdout.isTTY && !opts.plain && loadSessions().length) { console.log('\n  Opening the explorer…'); await new Promise((r) => setTimeout(r, 700)); await explore(); } }
 else { console.log(HELP); process.exitCode = 1; }

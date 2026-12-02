@@ -19,7 +19,8 @@ export async function scan(o = {}) {
   const bytes = todo.reduce((a, f) => a + f.size, 0);
   const st = { files: all.length, todo: todo.length, bytes, done: 0, doneBytes: 0, streamed: 0, failures: [], t0: Date.now() };
   const N = Math.max(2, Math.min(8, os.cpus().length - 3));
-  const workers = Array.from({ length: Math.min(N, Math.max(1, todo.length)) }, () => new Worker(WORKER));
+  // No work, no workers: an idle worker is never told to stop, and it kept the process alive after an empty scan.
+  const workers = Array.from({ length: Math.min(N, todo.length) }, () => new Worker(WORKER));
   let qi = 0;
   await new Promise((resolve) => {
     let live = workers.length; if (!todo.length) return resolve();

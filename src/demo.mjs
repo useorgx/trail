@@ -41,11 +41,16 @@ function session(k) {
   return { id: `demo-${String(k).padStart(3, '0')}`, client, file: null, project, cwd: `/demo/${project}`, model: client === 'claude' ? 'claude-sonnet-5' : 'gpt-5.6-sol', mode, start: start.toISOString(), end: new Date(start.getTime() + at * 6e4).toISOString(), asks: n, tools, errs, denied, compactions: 0, steers: { human: n, cont: Math.floor(rnd() * 2) }, walls, threads, goals, lang: { reasoning: 0, full: 0 }, tags: {} };
 }
 
-/** Write the demo corpus to a temp TRAIL_HOME and run the explorer there. */
-export async function demo(binPath) {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'trail-demo-')); fs.mkdirSync(path.join(home, 'sessions'), { recursive: true });
+/** Write the 48 made-up sessions into `home` as a trail store. Also what the tests use for a populated store. */
+export function writeDemo(home) {
+  seed = 42; fs.mkdirSync(path.join(home, 'sessions'), { recursive: true });
   for (let k = 0; k < 48; k++) { const s = session(k); fs.writeFileSync(path.join(home, 'sessions', s.id + '.json'), JSON.stringify(s)); }
   fs.writeFileSync(path.join(home, 'index.json'), JSON.stringify({ version: 'demo', files: {} }));
+}
+
+/** Write the demo corpus to a temp TRAIL_HOME and run the explorer there. */
+export async function demo(binPath) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'trail-demo-')); writeDemo(home);
   console.log('  Demo: 48 made-up sessions across 5 projects. Nothing on your machine was read. (Exit with q.)');
   await new Promise((res) => { const p = spawn(process.execPath, [binPath, 'explore'], { stdio: 'inherit', env: { ...process.env, TRAIL_HOME: home, TRAIL_DEMO: '1' } }); p.on('close', res); });
   fs.rmSync(home, { recursive: true, force: true });
