@@ -29,7 +29,7 @@ const blockRe = (id) => new RegExp(`\\n?<!-- orgx-trail:${id} [^>]*-->[\\s\\S]*?
 /** Exactly what adopt would write, so the CLI can show it before touching the file. */
 export function adoptPreview(wall, target, rule = ruleFor(wall)) {
   const id = slug(wall.sig); const at = new Date().toISOString();
-  const block = `\n<!-- orgx-trail:${id} adopted ${at.slice(0, 10)} · seen in ${wall.sessions} sessions · remove with: trail unadopt ${id} -->\n- ${rule}\n<!-- /orgx-trail:${id} -->\n`;
+  const block = `\n<!-- orgx-trail:${id} adopted ${at.slice(0, 10)} · ${wall.sessions ? `seen in ${wall.sessions} sessions` : 'not yet seen on this machine'} · remove with: trail unadopt ${id} -->\n- ${rule}\n<!-- /orgx-trail:${id} -->\n`;
   return { id, at, block, target, exists: fs.existsSync(target), replaces: fs.existsSync(target) && blockRe(id).test(fs.readFileSync(target, 'utf8')) };
 }
 

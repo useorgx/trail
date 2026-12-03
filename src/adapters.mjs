@@ -1,6 +1,7 @@
 // Read Claude Code and Codex transcripts into one normalized event stream.
 // Streaming and selective: huge tool outputs are sniffed, never fully parsed.
 import fs from 'node:fs';
+import path from 'node:path';
 import readline from 'node:readline';
 import zlib from 'node:zlib';
 import { HARNESS } from './classify.mjs';
@@ -9,6 +10,19 @@ import { observeOrgxResult, observesOrgxResult, ORGX_RESULT_MAX_BYTES } from './
 
 let onBytes = null;
 export const setByteListener = (fn) => { onBytes = fn; };
+
+const usageRecord = (m, u) => ({ model: m.model, input: u.input_tokens | 0, cacheWrite: u.cache_creation_input_tokens | 0, cached: u.cache_read_input_tokens | 0, output: u.output_tokens | 0 });
+/**
+ * Token records of a Claude Code session's subagents, one per message id. Newer Claude Code writes them beside the
+ * transcript in <session>/subagents/agent-*.jsonl; older versions wrote them inline as sidechain lines (`inline`).
+ */
+export async function readClaudeSubagentUsage(file, inline = new Map()) {
+  const byId = new Map(inline); const dir = path.join(file.replace(/\.jsonl(\.gz)?$/, ''), 'subagents');
+  let names = []; try { names = fs.readdirSync(dir); } catch {}
+  for (const n of names) { if (!n.endsWith('.jsonl')) continue;
+    for await (const l of lines(path.join(dir, n))) { if (!l.includes('"usage"')) continue; const d = safeJSON(l); const u = d?.type === 'assistant' && d.message?.usage; if (u && d.message.id) byId.set(d.message.id, usageRecord(d.message, u)); } }
+  return [...byId.values()];
+}
 
 async function* lines(file) {
   const raw = fs.createReadStream(file, { highWaterMark: 1 << 20 });
@@ -41,9 +55,11 @@ export async function readClaude(file, options = {}) {
       if (id) done.add(id);
       continue;
     }
-    const d = safeJSON(l); if (!d || d.isSidechain) continue;
+    const d = safeJSON(l); if (!d) continue;
+    // Subagent turns are not threaded, but their tokens are part of what the session cost.
+    if (d.isSidechain) { const su = d.type === 'assistant' && d.message?.usage; if (su && d.message.id) (state.sideUsage ||= new Map()).set(d.message.id, usageRecord(d.message, su)); continue; }
     const ts = d.timestamp; if (ts) { start ??= ts; end = ts; }
-    cwd ??= d.cwd; model ??= d.message?.model;
+    cwd ??= d.cwd; if (d.message?.model !== '<synthetic>') model ??= d.message?.model; // '<synthetic>' marks a message Claude Code wrote itself
     const u = d.type === 'assistant' && d.message?.usage;
     if (u && d.message.id) { const prev = usageById.get(d.message.id); usageById.set(d.message.id, { i: prev ? prev.i : ev.length, ts: prev ? prev.ts : ts, model: d.message.model, input: u.input_tokens | 0, cacheWrite: u.cache_creation_input_tokens | 0, cached: u.cache_read_input_tokens | 0, output: u.output_tokens | 0 }); }
     if (d.permissionMode) modes[d.permissionMode] = (modes[d.permissionMode] || 0) + 1;
@@ -82,7 +98,7 @@ export async function readClaude(file, options = {}) {
   Object.assign(state, { lastTool, lastToolId, start, end, cwd, model });
   const usageEvents = [...usageById.values()];
   const usage = usageEvents.length ? usageEvents.reduce((a, x) => ({ input: a.input + x.input, cacheWrite: a.cacheWrite + x.cacheWrite, cached: a.cached + x.cached, output: a.output + x.output }), { input: 0, cacheWrite: 0, cached: 0, output: 0 }) : null;
-  return { client: 'claude', start, end, cwd, model, mode: topMode(modes), ev, reasoning, usage, usageEvents };
+  return { client: 'claude', start, end, cwd, model, mode: topMode(modes), ev, reasoning, usage, usageEvents, sideUsage: state.sideUsage || new Map() };
 }
 
 // Codex writes two views of the same work. Older rollouts only have raw model items (function_call / *_output),

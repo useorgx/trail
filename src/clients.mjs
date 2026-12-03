@@ -14,6 +14,8 @@ export const CLIENTS = {
   gemini: { label: 'Gemini CLI', short: 'ge', contract: 'other', read: readGemini },
   droid: { label: 'Factory Droid', short: 'dr', contract: 'other', read: readDroid },
 };
+/** Display names, one per product (Cursor's agent and IDE are one name). Help, the README check and messages read this. */
+export const CLIENT_NAMES = [...new Set(Object.values(CLIENTS).map((c) => c.label.replace(/ agent$/, '')))];
 export const readSession = (file, client) => (CLIENTS[client] || CLIENTS.claude).read(file);
 export const clientLabel = (c) => CLIENTS[c]?.label || c;
 export const clientShort = (c) => CLIENTS[c]?.short || String(c).slice(0, 2);
