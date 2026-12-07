@@ -2,15 +2,28 @@ name: CI
 on:
   push: { branches: [main] }
   pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   test:
     runs-on: ${{ startsWith(matrix.os, 'ubuntu-') && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.ORGX_CI_RUNNER || matrix.os }}
+    timeout-minutes: ${{ startsWith(matrix.os, 'macos-') && 30 || (vars.ORGX_CI_RUNNER && 140 || 15) }}
     strategy:
       matrix: { os: [ubuntu-latest, macos-latest], node: [22, 24] }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with: { node-version: "${{ matrix.node }}" }
+        with:
+          node-version: "${{ matrix.node }}"
+          cache: ${{ runner.environment == 'github-hosted' && 'npm' || '' }}
+          package-manager-cache: false
       - run: npm ci
       - run: npm test
       - run: npm pack --dry-run
