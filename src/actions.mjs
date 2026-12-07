@@ -5,6 +5,7 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import { ruleFor } from './adopt.mjs';
+import { clientLabel } from './clients.mjs';
 
 export const wallId = (sig) => String(sig).toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 48).replace(/^-|-$/g, '');
 
@@ -21,6 +22,7 @@ export function actionFor(wall) {
 export function effectText(e) {
   if (!e) return null;
   const pct = (x) => (x == null ? '—' : `${Math.round(x * 100)}%`);
+  if (e.confounded && e.confoundedBy === 'client') return { tone: 'amber', text: `can't tell yet: work moved from ${clientLabel(e.client)} to ${clientLabel(e.clientAfter)} since adopting, so the before/after isn't comparable` };
   if (e.confounded) return { tone: 'amber', text: `can't tell yet: sessions switched from ${e.mode} to ${e.modeAfter} mode since adopting, so the before/after isn't comparable` };
   if (!e.enough) return { tone: 'dim', text: `measuring: ${e.after.sessions} comparable session${e.after.sessions === 1 ? '' : 's'} since adopting (needs 5)` };
   return { tone: e.afterRate < e.beforeRate ? 'teal' : 'coral', text: `hit in ${pct(e.beforeRate)} of ${e.mode} sessions before (${e.before.sessions}) → ${pct(e.afterRate)} after (${e.after.sessions})` };

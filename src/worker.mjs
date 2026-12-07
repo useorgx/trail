@@ -1,7 +1,7 @@
 // One worker = one transcript at a time: read → threads → model → compact session record.
 import { parentPort } from 'node:worker_threads';
 import path from 'node:path';
-import { setByteListener } from './adapters.mjs';
+import { setByteListener, readClaudeSubagentUsage } from './adapters.mjs';
 import { readSession } from './clients.mjs';
 import { threadify } from './classify.mjs';
 import { decide } from './decide.mjs';
@@ -12,7 +12,7 @@ import { buildReceipt, receiptIdOf } from './receipt.mjs';
 import { clientLabel, CLIENTS } from './clients.mjs';
 import { extractSignals } from './precedent.mjs';
 import { repoOf } from './workstreams.mjs';
-import { costOf, tokensOf, spanCost } from './cost.mjs';
+import { sessionCost, eventsCost, tokensOf, spanCost } from './cost.mjs';
 import { assignThreadIdentities } from './identity.mjs';
 
 let acc = 0;
@@ -55,6 +55,9 @@ parentPort.on('message', async ({ file, client }) => {
       const gov = loadGoverned();
       writeReceipts(id, goals.map((g) => { const rid = receiptIdOf(meta, g.root); return buildReceipt(meta, g, st, r.threads.find((t) => t.id === g.root), { governedBy: gov[rid] ?? gov[id] ?? s.governedBy, signals: signals.filter((x) => x.receiptId === rid).map((x) => x.signalId), threads: r.threads }); }));
     } catch {}
+    // Subagents run under the session and are billed with it: their tokens count toward the session's cost.
+    const sub = client === 'claude' ? await readClaudeSubagentUsage(file, s.sideUsage) : []; const subCost = sub.length ? eventsCost(sub, s.model, client) : 0;
+    const subTokens = sub.reduce((a, u) => a + tokensOf(u, client), 0); const mainCost = s.usage ? sessionCost(s, client) : null;
     const tagCounts = {}; for (const x of st) if (x.tag) tagCounts[x.tag] = (tagCounts[x.tag] || 0) + 1;
     const sess = {
       id, client, file,
@@ -62,7 +65,7 @@ parentPort.on('message', async ({ file, client }) => {
       start: s.start, end: s.end, asks: s.ev.filter((e) => e.k === 'ask').length,
       tools: r.tools, errs: r.errs, denied: r.denied, compactions: r.compactions, steers: r.steers, walls: r.walls,
       lang: { reasoning: lang.reasoning.length, full: full.length }, tags: tagCounts,
-      ...(s.usage ? { usage: s.usage, tokens: tokensOf(s.usage, client), cost: costOf(s.usage, s.model, client) } : {}), ...(s.interrupts ? { interrupts: s.interrupts } : {}),
+      ...(s.usage ? { usage: s.usage, tokens: tokensOf(s.usage, client) + subTokens, cost: mainCost == null || subCost == null ? null : +(mainCost + subCost).toFixed(4) } : {}), ...(sub.length ? { subagents: { messages: sub.length, tokens: subTokens, cost: subCost } } : {}), ...(s.interrupts ? { interrupts: s.interrupts } : {}),
       goals: goals.map((g) => ({ id: g.id, root: g.root, title: g.title, origin: g.origin, threads: g.threads, episodes: g.episodes.map((e) => e.kind), spans: g.spans, outcome: g.outcome, status: g.status, backtracks: g.backtracks, conf: g.conf, ...(g.cost ? { cost: g.cost } : {}), ...(g.checkedAfterChange != null ? { checkedAfterChange: g.checkedAfterChange } : {}), ...(g.jev ? { jev: g.jev, agree: g.agree, corroborated: g.corroborated, corroboration: g.corroboration } : {}) })),
       threads: r.threads.map((t) => decide({ id: t.id, at: t.at, source_id: t.source_id, origin: t.origin, kind: t.kind, title: t.title, ask: t.ask, notes: t.notes, moves: t.moves, backs: t.backs, status: t.status, claim: t.claim, subj: t.subj, errs: t.errs, home: t.home, parent: t.parent, t0: t.t0, t1: t.t1, spans: t.spans || [], feat: t.feat, ...(t.orgx_artifacts?.length ? { orgx_artifacts: t.orgx_artifacts } : {}), ...(t.cost ? { cost: t.cost } : {}) })),
     };

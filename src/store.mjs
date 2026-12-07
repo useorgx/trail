@@ -134,7 +134,7 @@ export function loadSessions() {
   return out.sort((a, b) => String(a.start).localeCompare(String(b.start)));
 }
 export const loadAdoptions = () => readJSON(P.adoptions, []);
-export const saveAdoptions = (a) => fs.writeFileSync(P.adoptions, JSON.stringify(a, null, 1));
+export const saveAdoptions = (a) => { fs.mkdirSync(HOME, { recursive: true, mode: DIR_MODE }); fs.writeFileSync(P.adoptions, JSON.stringify(a, null, 1)); };
 export function loadLabels() { try { return fs.readFileSync(P.labels, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } }
 export const appendLabel = (l) => fs.appendFileSync(P.labels, JSON.stringify(l) + '\n');
 

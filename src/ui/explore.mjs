@@ -8,6 +8,7 @@ import { modelInfo } from '../model.mjs';
 import { actionFor, effectText, copy } from '../actions.mjs';
 import { guardStatus } from '../guard.mjs';
 import { clientShort } from '../clients.mjs';
+import { writeCard, LINK_TRUST } from '../card.mjs';
 
 const TABS = ['Overview', 'Walls', 'Threads', 'Sessions', 'Quality'];
 
@@ -19,7 +20,7 @@ export async function explore(opts = {}) {
   let K = corpus(sessions, adoptions);
   const threads = []; for (const s of sessions) for (const t of s.threads) threads.push({ ...t, s });
   threads.reverse(); // newest first
-  const S = { tab: opts.tab ?? 0, sel: [0, 0, 0, 0, 0], top: [0, 0, 0, 0, 0], open: new Set(), detail: null, q: '', typing: false, filter: { origin: 'all', status: 'all' }, modal: null, toast: '', teach: null };
+  const S = { tab: opts.tab ?? 0, sel: [0, 0, 0, 0, 0], top: [0, 0, 0, 0, 0], open: new Set(), detail: null, q: '', typing: false, filter: { origin: 'all', status: 'all' }, modal: null, card: null, toast: '', teach: null };
 
   const W = () => Math.min(out.columns || 100, 140); const H = () => out.rows || 40;
   const origins = ['all', 'surprise', 'ask', 'schedule']; const statuses = ['all', 'outcome', 'abandoned', 'open'];
@@ -67,7 +68,7 @@ export async function explore(opts = {}) {
     L.push('');
     L.push(`  ${C.b}Recent discoveries${C.r}`);
     for (const t of threads.filter((t) => t.kind === 'found').slice(0, 4)) L.push(`  ${C.iris}◇${C.r} ${C.dim}${shortDate(t.s.start).padEnd(7)}${C.r} ${C.ink}${t.title}${C.r} ${C.dim}· ${t.s.project}${C.r}`);
-    return { L, hint: '←/→ tabs · 1–5 jump · q quit' };
+    return { L, hint: '←/→ tabs · 1–5 jump · C card and share link · q quit' };
   }
 
   function wallsView() {
@@ -176,10 +177,24 @@ export async function explore(opts = {}) {
     return { L, hint: '↑/↓ choose file · enter adopt · esc cancel' };
   }
 
+  // C: write the card (SVG and page; the PNG render is left to `trail card`) and show its share link.
+  function makeCard() {
+    if (process.env.TRAIL_DEMO) { S.toast = 'Demo: no card is written. On your own history this makes your card and its share link.'; return; }
+    const r = writeCard(undefined, { png: false }); if (!r) { S.toast = 'Nothing read yet, so there is no card to make.'; return; }
+    S.card = { ...r, copied: copy(r.link) };
+  }
+  function cardView() {
+    const c = S.card; const w = W() - 4; const L = ['', `  ${C.b}Your card${C.r}  ${C.dim}${c.htmlPath}${C.r}`, '', `  ${C.mid}${LINK_TRUST}${C.r}`, `  ${c.copied ? C.teal + 'Link copied to your clipboard.' : C.dim + 'Select the link below to copy it.'}${C.r}`, ''];
+    for (let k = 0; k < c.link.length; k += w) L.push(`  ${C.ink}${c.link.slice(k, k + w)}${C.r}`);
+    L.push(''); L.push(`  ${C.dim}trail card also renders the PNG and prints a ready-to-post link.${C.r}`);
+    return { L, hint: 'esc back · q quit' };
+  }
+
   function render() {
     const w = W(); const h = H();
     let v;
     if (S.modal) v = modalView();
+    else if (S.card) v = cardView();
     else if (S.detail?.kind === 'thread') v = threadDetail(S.detail.t);
     else if (S.detail?.kind === 'session') v = sessionDetail(S.detail.s);
     else v = [overview, wallsView, threadsView, sessionsView, qualityView][S.tab]();
@@ -201,7 +216,7 @@ export async function explore(opts = {}) {
     if (S.tab === 2) { const t = filteredThreads()[S.sel[2]]; if (t) S.detail = { kind: 'thread', t }; return; }
     if (S.tab === 3) { const s = filteredSessions()[S.sel[3]]; if (s) S.detail = { kind: 'session', s, sel: 0 }; }
   }
-  function back() { if (S.modal) S.modal = null; else if (S.teach) { S.teach = null; S.detail = null; } else if (S.detail) S.detail = S.detail.back || null; else if (S.q) S.q = ''; }
+  function back() { if (S.modal) S.modal = null; else if (S.card) S.card = null; else if (S.teach) { S.teach = null; S.detail = null; } else if (S.detail) S.detail = S.detail.back || null; else if (S.q) S.q = ''; }
   function startTeach() {
     const q = threads.filter((t) => t.p_abandon != null && Math.abs(t.p_abandon - 0.5) < 0.2 && !labels.some((l) => l.session === t.s.id && l.thread === t.id)).slice(0, 25);
     if (!q.length) { S.toast = 'Nothing uncertain left to label.'; return; }
@@ -223,6 +238,8 @@ export async function explore(opts = {}) {
     }
     const thread = S.detail?.kind === 'thread';
     if (k === 'q' || k === '\x03') return quit();
+    else if (S.card) { if (k === '\x1b' || k === '\x7f' || k === '\r') S.card = null; }
+    else if (k === 'C' && !S.detail && !S.modal) makeCard();
     else if (k === '\x1b[A' || k === 'k') move(-1); else if (k === '\x1b[B' || k === 'j') move(1);
     else if (k === '\x1b[5~') move(-(H() - 8)); else if (k === '\x1b[6~') move(H() - 8);
     else if (k === '\x1b[C' && !S.detail && !S.modal) S.tab = (S.tab + 1) % TABS.length; else if (k === '\x1b[D' && !S.detail && !S.modal) S.tab = (S.tab + TABS.length - 1) % TABS.length;

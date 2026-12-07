@@ -8,13 +8,15 @@ import { buildGuard } from '../guard.mjs';
 import { ruleFor } from '../adopt.mjs';
 import { headline, expiringSoon } from '../headline.mjs';
 import { claudeRetention } from '../privacy.mjs';
+import { CLIENTS, CLIENT_NAMES } from '../clients.mjs';
+import { coverage } from '../cost.mjs';
 
 export async function scanView(opts) {
   const C = palette(opts.plain); const out = process.stdout; const live = !C.plain && out.isTTY;
-  const stats = { sessions: 0, threads: 0, discovery: 0, recovered: 0, walled: 0, backs: 0, denied: 0, claude: 0, codex: 0 };
+  const stats = { sessions: 0, threads: 0, discovery: 0, recovered: 0, walled: 0, backs: 0, denied: 0, by: {} };
   const wallSessions = new Map(); const recent = []; let st = { bytes: 0, doneBytes: 0, streamed: 0, t0: Date.now(), todo: 0 };
   const onSession = (s, s2) => {
-    st = s2; stats.sessions++; stats[s.client]++; stats.threads += s.threads.length; stats.denied += s.denied;
+    st = s2; stats.sessions++; stats.by[s.client] = (stats.by[s.client] || 0) + 1; stats.threads += s.threads.length; stats.denied += s.denied;
     for (const t of s.threads) { if (t.origin === 'surprise') t.kind === 'wall' ? stats.walled++ : t.kind === 'found' ? stats.discovery++ : stats.recovered++; stats.backs += t.backs.length; }
     for (const w of s.walls) if (w.named) wallSessions.set(w.sig, (wallSessions.get(w.sig) || 0) + 1);
     recent.push(s); if (recent.length > 12) recent.shift();
@@ -27,7 +29,7 @@ export async function scanView(opts) {
     L.push(`${C.dim}${'─'.repeat(W)}${C.r}`);
     L.push(`  ${bar(C, f, 24)}  ${C.ink}${fmt(got / 1e6)}${C.mid} / ${fmt(st.bytes / 1e6)} MB · ${fmt(got / 1e6 / Math.max(0.1, (Date.now() - st.t0) / 1000))} MB/s · ${el}s${C.r}`);
     L.push('');
-    L.push(`  ${C.ink}${C.b}${fmt(stats.sessions).padStart(6)}${C.r}${C.mid} sessions  ${C.dim}(claude ${fmt(stats.claude)} · codex ${fmt(stats.codex)})${C.r}`);
+    L.push(`  ${C.ink}${C.b}${fmt(stats.sessions).padStart(6)}${C.r}${C.mid} sessions  ${C.dim}${Object.keys(CLIENTS).filter((k) => stats.by[k]).map((k) => `${k} ${fmt(stats.by[k])}`).join(' · ')}${C.r}`);
     L.push(`  ${C.ink}${C.b}${fmt(stats.threads).padStart(6)}${C.r}${C.mid} work sequences${C.r}`);
     L.push(`  ${C.iris}${C.b}${fmt(stats.discovery).padStart(6)}${C.r}${C.mid} unrequested problems agents found${C.r}`);
     L.push(`  ${C.ink}${C.b}${fmt(stats.recovered).padStart(6)}${C.r}${C.mid} recoveries from repeated failures${C.r}`);
@@ -59,14 +61,29 @@ export async function scanView(opts) {
   try { buildGuard(corpus(loadSessions(), loadAdoptions()).walls.map((w) => ({ ...w, rule: ruleFor(w) }))); } catch {}
   const say = (s) => out.write(s + '\n');
   say('');
-  say(`  ${C.b}${res.todo ? `Read ${fmt(res.todo)} sessions (${fmt(res.bytes / 1e6)} MB) in ${res.secs.toFixed(1)}s` : 'Up to date. Nothing new since the last read.'}${C.r}${C.mid} · $0.00 · nothing left this machine${C.r}`);
   const all = loadSessions(); const h = headline(all);
+  if (!res.todo && !all.length) {
+    // A first run with no history is not "up to date": say where trail looked and offer the demo.
+    say(`  ${C.b}${res.files ? `Found ${fmt(res.files)} history files, but none with agent work in them.` : 'No agent sessions found on this machine.'}${C.r}`);
+    say(`  ${C.mid}Looked in ~/.claude/projects, ~/.codex/sessions and the local stores for ${CLIENT_NAMES.slice(2, -1).join(', ')} and ${CLIENT_NAMES.at(-1)}${opts.client ? ` (limited to --client ${opts.client})` : ''}${opts.since ? ' (limited by --since)' : ''}.${C.r}`);
+    say(`  ${C.mid}See it on a made-up history: ${C.lime}trail --demo${C.r}${C.mid}  ·  Something missing? ${C.lime}trail feedback${C.r}`);
+    return res;
+  }
+  say(`  ${C.b}${res.todo ? `Read ${fmt(res.todo)} sessions (${fmt(res.bytes / 1e6)} MB) in ${res.secs.toFixed(1)}s` : 'Up to date. Nothing new since the last read.'}${C.r}${C.mid} · $0.00 · nothing left this machine${C.r}`);
   const K2 = corpus(all, loadAdoptions());
-  if (K2.tot.pricedSessions) say(`  ${C.mid}Estimated spend at list prices: ${C.ink}$${fmt(Math.round(K2.tot.costUsd))}${C.mid} across ${fmt(K2.tot.pricedSessions)} sessions; ${C.coral}$${fmt(Math.round(K2.tot.detourUsd))}${C.mid} of it on recoveries and repeated failures. (Your plan may bill differently.)${C.r}`);
+  if (K2.tot.pricedSessions) say(`  ${C.mid}Estimated spend at list prices: ${C.ink}$${fmt(Math.round(K2.tot.costUsd))}${C.mid}, ${coverage(K2.tot.pricedSessions, K2.tot.sessions)}; ${C.coral}$${fmt(Math.round(K2.tot.detourUsd))}${C.mid} of it on recoveries and repeated failures. (Your plan may bill differently.)${C.r}`);
+  const unlisted = Object.values(K2.tot.unpricedModels).reduce((a, n) => a + n, 0);
+  if (K2.tot.pricedSessions && (K2.tot.noTokenSessions || unlisted)) say(`  ${C.dim}Not priced: ${[K2.tot.noTokenSessions ? `${fmt(K2.tot.noTokenSessions)} sessions whose logs carry no token counts` : '', unlisted ? `${fmt(unlisted)} on models with no list price yet` : ''].filter(Boolean).join(', ')}.${C.r}`);
   if (h) say(`  ${C.ink}${h.text}${C.r}`);
   // Claude Code deletes transcripts after cleanupPeriodDays (default 30). Say so while it can still be changed.
   const soon = expiringSoon(all);
   if (soon) say(`  ${C.amber}${fmt(soon)} Claude Code transcripts will be deleted by Claude Code within 7 days (it keeps ${claudeRetention()} days).${C.r}${C.mid} trail keeps their outlines; \`trail archive\` keeps the transcripts too.${C.r}`);
   if (res.failures.length) say(`  ${C.dim}${res.failures.length} files could not be read.${C.r}`);
+  if (all.length) {
+    say('');
+    say(`  ${C.dim}next  ${C.lime}trail card${C.dim}      a shareable image and link of this${C.r}`);
+    say(`  ${C.dim}      ${C.lime}trail walls${C.dim}     the failures worth fixing${C.r}`);
+    say(`  ${C.dim}      ${C.lime}trail feedback${C.dim}  tell us what was wrong or missing${C.r}`);
+  }
   return res;
 }

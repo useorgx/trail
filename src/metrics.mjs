@@ -1,5 +1,6 @@
 // Corpus metrics: what the work looked like, what it cost, and how far to trust the labels.
 import { wallById } from './walls.mjs';
+import { costOf } from './cost.mjs';
 
 const week = (ts) => { const d = new Date(ts); if (isNaN(d)) return null; const day = (d.getUTCDay() + 6) % 7; d.setUTCDate(d.getUTCDate() - day); return d.toISOString().slice(0, 10); };
 const ratio = (a, b) => (b ? a / b : 0);
@@ -11,7 +12,9 @@ export function threadMetrics(t) {
   return {
     probeChange: ratio((m.match(/p/g) || []).length, (m.match(/c/g) || []).length || 1),
     exploreBeforeChange: firstChange < 0 ? m.length : firstChange,
-    verified: lastChange < 0 ? null : /[hs]/.test(m.slice(lastChange)),
+    // Checked means a check ran (test, typecheck, lint, build) after the last change. Shipping is not a check.
+    verified: lastChange < 0 ? null : /h/.test(m.slice(lastChange)),
+    shipped: lastChange < 0 ? null : /s/.test(m.slice(lastChange)),
     loops: (m.match(/c[^c]*h[^c]*c/g) || []).length,
     failRate: ratio((m.match(/[XD]/g) || []).length, m.length),
   };
@@ -21,7 +24,7 @@ export function corpus(sessions, adoptions = []) {
   const W = new Map(); const walls = new Map(); const seenWall = new Set();
   const tot = { sessions: 0, threads: 0, tools: 0, errs: 0, denied: 0, asks: 0, human: 0, cont: 0, hooks: 0, compactions: 0,
     outcome: 0, abandoned: 0, open: 0, unresolved: 0, surprise: 0, discovery: 0, recovered: 0, walled: 0, backs: 0, ships: 0,
-    rediscoveryCalls: 0, wallCalls: 0, costUsd: 0, detourUsd: 0, pricedSessions: 0, changed: 0, verified: 0, unverifiedDone: 0, contradiction: 0, ruleModelAgree: 0, ruleModelN: 0, lowConf: 0,
+    rediscoveryCalls: 0, wallCalls: 0, costUsd: 0, detourUsd: 0, pricedSessions: 0, noTokenSessions: 0, unpricedModels: {}, changed: 0, verified: 0, shippedUnchecked: 0, unverifiedDone: 0, contradiction: 0, ruleModelAgree: 0, ruleModelN: 0, lowConf: 0,
     byClient: {} };
   const conf = new Array(10).fill(0);
   for (const s of sessions) {
@@ -30,7 +33,10 @@ export function corpus(sessions, adoptions = []) {
     W.set(wk, w);
     tot.sessions++; w.sessions++; tot.tools += s.tools; w.tools += s.tools; tot.errs += s.errs; tot.denied += s.denied; tot.asks += s.asks; w.asks += s.asks;
     tot.human += s.steers.human; w.human += s.steers.human; tot.cont += s.steers.cont; tot.hooks += s.steers.hook || 0; tot.compactions += s.compactions || 0;
-    if (s.cost != null) { tot.costUsd += s.cost; tot.pricedSessions++; }
+    // A record stored before its model had a list price is priced now from its stored token counts.
+    const cost = s.cost ?? (s.usage ? costOf(s.usage, s.model, s.client) : null);
+    if (cost != null) { tot.costUsd += cost; tot.pricedSessions++; }
+    else if (!s.usage) tot.noTokenSessions++; else { const m = s.model || 'unknown'; tot.unpricedModels[m] = (tot.unpricedModels[m] || 0) + 1; }
     // Cost of the detours in this session: recovery and wall threads (what a wall costs when it's hit).
     const detour = s.threads.filter((t) => t.origin === 'surprise' && (t.kind === 'wall' || t.kind === 'recovery')).reduce((a, t) => a + (t.cost?.usd || 0), 0); tot.detourUsd += detour;
     const C = (tot.byClient[s.client] ||= { sessions: 0, threads: 0, tools: 0, surprise: 0, abandoned: 0, backs: 0 }); C.sessions++; C.tools += s.tools;
@@ -40,7 +46,7 @@ export function corpus(sessions, adoptions = []) {
       if (t.origin === 'surprise') { tot.surprise++; C.surprise++; if (t.kind === 'wall') tot.walled++; else if (t.kind === 'found') { tot.discovery++; w.surprise++; } else tot.recovered++; }
       tot.backs += t.backs.length; C.backs += t.backs.length; if (/s/.test(t.moves)) tot.ships++;
       const tm = threadMetrics(t);
-      if (tm.verified !== null) { tot.changed++; w.changed++; if (tm.verified) { tot.verified++; w.verified++; } }
+      if (tm.verified !== null) { tot.changed++; w.changed++; if (tm.verified) { tot.verified++; w.verified++; } else if (tm.shipped) tot.shippedUnchecked++; }
       if (st === 'outcome' && !/[hs]/.test(t.moves) && /c/.test(t.moves)) tot.unverifiedDone++;
       if (st === 'abandoned' && /s/.test(t.moves)) tot.contradiction++;
       if (t.p_abandon != null) { tot.ruleModelN++; if ((t.status_rule === 'abandoned') === (t.p_abandon >= 0.5)) tot.ruleModelAgree++; conf[Math.min(9, Math.floor(Math.max(t.p_abandon, 1 - t.p_abandon) * 10))]++; if (Math.abs(t.p_abandon - 0.5) < 0.2) tot.lowConf++; }
@@ -79,9 +85,17 @@ export function adoptionEffect(wall, ad, sessions) {
   const share = (arr, m) => { const xs = arr.filter((s) => (s.mode || 'unknown') === m); return { sessions: xs.length, hit: xs.filter((s) => hitIds.has(s.id)).length }; };
   const b = share(before, modeBefore), f = share(after, modeBefore);
   const modeAfter = mode(after);
-  const confounded = after.length > 0 && modeAfter !== modeBefore && f.sessions < after.length / 2;
+  const byMode = after.length > 0 && modeAfter !== modeBefore && f.sessions < after.length / 2;
+  // Same check for the client: a wall one client hits "disappears" when work moves to another client. Compared
+  // within the permission mode above; flagged when the before-side client is under half of the after side.
+  const top = (arr) => { const c = {}; for (const s of arr) c[s.client || 'unknown'] = (c[s.client || 'unknown'] || 0) + 1; return Object.entries(c).sort((x, y) => y[1] - x[1])[0]?.[0] ?? 'unknown'; };
+  const inMode = (arr) => arr.filter((s) => (s.mode || 'unknown') === modeBefore);
+  const bm = inMode(before), fm = inMode(after); const bHit = bm.filter((s) => hitIds.has(s.id));
+  const clientBefore = top(bHit.length ? bHit : bm), clientAfter = top(fm);
+  const byClient = !byMode && fm.length > 0 && clientAfter !== clientBefore && fm.filter((s) => (s.client || 'unknown') === clientBefore).length < fm.length / 2;
+  const confounded = byMode || byClient;
   const rate = (x) => (x.sessions ? x.hit / x.sessions : null);
-  return { at: ad.at, target: ad.target, mode: modeBefore, modeAfter, confounded,
+  return { at: ad.at, target: ad.target, mode: modeBefore, modeAfter, client: clientBefore, clientAfter, confounded, confoundedBy: byMode ? 'mode' : byClient ? 'client' : null,
     before: b, after: f, beforeRate: rate(b), afterRate: rate(f),
     // Old fields kept for the explorer and web view.
     after_: f.hit, beforePerDay: b.hit / Math.max(1, (at - Math.min(at, ...before.map((s) => Date.parse(s.start)))) / 864e5), afterPerDay: f.hit / Math.max(1, (Date.now() - at) / 864e5),
