@@ -13,7 +13,7 @@ concurrency:
 jobs:
   test:
     runs-on: ${{ startsWith(matrix.os, 'ubuntu-') && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.ORGX_CI_RUNNER || matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: ${{ startsWith(matrix.os, 'macos-') && 30 || (vars.ORGX_CI_RUNNER && 140 || 15) }}
     strategy:
       matrix: { os: [ubuntu-latest, macos-latest], node: [22, 24] }
     steps:
