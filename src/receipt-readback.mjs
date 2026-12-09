@@ -1,6 +1,5 @@
 import crypto from 'node:crypto';
-import { canonicalizeAgentWorkJson } from '@useorgx/agent-work-receipt';
-import { receiptFingerprint } from './integrity.mjs';
+import { canonicalizeAgentWorkJson, receiptFingerprint } from './integrity.mjs';
 
 const hash = (value) => crypto.createHash('sha256').update(value).digest('hex');
 const exactKeys = (value, keys) => value && typeof value === 'object' && !Array.isArray(value) &&
