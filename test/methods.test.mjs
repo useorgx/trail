@@ -163,9 +163,12 @@ test('CLI drains a large bounded catalog into a pipe before exit', async (t) => 
   const server = http.createServer((_request, response) => { response.setHeader('content-type', 'application/json'); response.end(JSON.stringify({ ok: true, data: value })); });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve)); t.after(() => server.close());
   const child = spawn(process.execPath, [fileURLToPath(new URL('../bin/trail.mjs', import.meta.url)), 'methods', 'list', '--workspace', WORKSPACE, '--base', `http://127.0.0.1:${server.address().port}`], { env: { ...process.env, ORGX_API_KEY: 'test-key' }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const holdPipe = () => {};
+  child.stdout.on('readable', holdPipe);
   const closed = new Promise((resolve) => child.on('close', resolve));
   let stdout = ''; let stderr = ''; child.stderr.on('data', (chunk) => stderr += chunk);
   await new Promise((resolve) => setTimeout(resolve, 100));
+  child.stdout.off('readable', holdPipe);
   child.stdout.on('data', (chunk) => stdout += chunk);
   const code = await closed;
   assert.equal(code, 0, stderr); assert.equal(JSON.parse(stdout).catalog.methods.length, 200);
