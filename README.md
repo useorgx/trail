@@ -111,6 +111,7 @@ Local scanning, the demo, browser UI, and MCP require no account or paid model. 
 | `trail methods` | list, publish or remove a current human-ratified OrgX method in a selected repository's AGENTS.md or CLAUDE.md; preview until `--yes` |
 | `trail guard install` | stop known repeat failures before they happen in don't-ask runs |
 | `trail card` | create a shareable summary image, a share link that carries the counts itself, and post text (`--short`, `--json`) |
+| `trail caught` | list every time an agent said the work was done after changing code, and whether a check backed it (`--json`). "Not checked" is never reported as wrong. `--rerun` copies the claimed commit to a clean folder, installs its locked dependencies without install scripts, and runs the project's own check there. It reports a catch only when that check fails twice on the claimed commit and passes twice on the commit before the work. If the agent changed a test, the original is run too and the result is left for you to judge. Your project's tests run with your user account's access, so use it on code you trust (`--id`, `--limit`, `--check "npm test"`, `--timeout` in seconds) |
 | `trail feedback "message"` | open a prefilled GitHub issue; Trail sends nothing (`--no-open` prints the link only) |
 | `trail share <id>` | a public page for a fix, measured across everyone who adopted it |
 | `trail experiments` | did your AGENTS.md / CLAUDE.md edits change agent behavior? (95% intervals) |
