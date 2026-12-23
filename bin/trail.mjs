@@ -77,6 +77,8 @@ const HELP = `orgx trail — see what your coding agents did and where they got 
   trail share <id>   a public page for a fix, measured across everyone who adopted it (--copy)
   trail caught       every time an agent said "done", and what backed it (--json)
                      --rerun runs your project's own checks on clean copies to see if it was true (--id, --limit)
+  trail rules        rules your agents pass to each other that nobody gave, and what you really said (--json · --all · --open)
+                     keep <id> makes one yours · stop <id> takes it out of your files, preview until --yes (--tell <file>)
   trail card         create a shareable summary image, a share link and post text   (--copy · --open · --json)
                      --short leaves the picture rows out of the link, for places where a long URL looks bad
   trail archive      keep transcripts after Claude Code deletes them (30 days by default)   (--client claude|codex|all)
@@ -102,6 +104,7 @@ if (cmd === 'methods') {
 }
 else if (flag('version') || argv[0] === '-v') { const { trailVersion } = await import('../src/feedback.mjs'); console.log(trailVersion()); }
 else if (flag('help') || argv[0] === '-h' || cmd === 'help') console.log(HELP);
+else if (cmd === 'rules') { const { rulesCommand } = await import('../src/rules-cli.mjs'); try { process.exitCode = await rulesCommand({ args: argv.slice(1).filter((a, i, all) => !a.startsWith('--') && !['--limit', '--since', '--client', '--tell', '--out'].includes(all[i - 1])), flag, val, opts, C: palette(opts.plain), bin: fileURLToPath(import.meta.url) }); } catch (e) { process.stderr.write(`trail rules: ${e.message}\n`); process.exitCode = 1; } }
 else if (flag('demo') || cmd === 'demo') { const { demo } = await import('../src/demo.mjs'); await demo(fileURLToPath(import.meta.url)); }
 else if (cmd === 'scan') await scanView(opts);
 else if (cmd === 'explore') await explore();
