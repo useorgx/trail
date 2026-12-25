@@ -5,7 +5,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { canonicalizeAgentWorkJson } from '@useorgx/agent-work-receipt';
 import { execFileSync, spawn } from 'node:child_process';
 import { loadSessions, loadAdoptions, loadSignals, HOME, VERSION } from './store.mjs';
 import { modelInfo } from './model.mjs';
@@ -13,7 +12,7 @@ import { corpus } from './metrics.mjs';
 import { wallById } from './walls.mjs';
 import { orgxArtifactRefs } from './orgx-outputs.mjs';
 import { piiEnabled, maskPii } from './pii.mjs';
-import { receiptFingerprint, withIntegrity } from './integrity.mjs';
+import { canonicalizeAgentWorkJson, receiptFingerprint, withIntegrity } from './integrity.mjs';
 import { redactDeep } from './redact.mjs';
 import { withProcessLock } from './process-lock.mjs';
 import { receiptBoundary, verifyReceiptBoundary } from './receipt-boundary.mjs';
@@ -218,7 +217,7 @@ async function performReceiptSync({ dryRun = false, base, limit = 50, since, rec
     .map((r) => withLifecycle(L ? withGraph(r, L) : r, lane));
   todo = redactDeep(todo);
   if (piiEnabled() && todo.length) {
-    todo = JSON.parse(JSON.stringify(todo)); const slots = todo.flatMap(TEXT_FIELDS); const masked = maskPii(slots.map(([o, k]) => o[k])); slots.forEach(([o, k], i) => { o[k] = masked[i]; });
+    todo = structuredClone(todo); const slots = todo.flatMap(TEXT_FIELDS); const masked = maskPii(slots.map(([o, k]) => o[k])); slots.forEach(([o, k], i) => { o[k] = masked[i]; });
   }
   // Hash the complete wire document after graph, review and privacy transforms. Integrity alone is excluded.
   const sourceTime = (r) => Date.parse(r.extensions?.['org.orgx.trail/v1']?.lifecycle?.material_at || r.timestamps.completed_at);
@@ -342,7 +341,7 @@ const SIGNAL_BATCH = 100;
 function unsentSignals(state) {
   let out = loadSignals().filter((x) => !state.signalsSent?.[x.signalId]);
   if (piiEnabled() && out.length) {
-    out = JSON.parse(JSON.stringify(out)); const slots = out.flatMap((x) => [[x, 'text'], ...(x.priorAction?.summary ? [[x.priorAction, 'summary']] : [])]);
+    out = structuredClone(out); const slots = out.flatMap((x) => [[x, 'text'], ...(x.priorAction?.summary ? [[x.priorAction, 'summary']] : [])]);
     const masked = maskPii(slots.map(([o, k]) => o[k])); slots.forEach(([o, k], i) => { o[k] = masked[i]; });
   }
   return out;

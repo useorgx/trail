@@ -81,6 +81,10 @@ const HELP = `orgx trail — see what your coding agents did and where they got 
   trail experiments  did your AGENTS.md / CLAUDE.md edits change agent behavior? (95% intervals)
   trail bench        test whether a model would repeat known failures (--models haiku,sonnet · --limit 10)
   trail share <id>   a public page for a fix, measured across everyone who adopted it (--copy)
+  trail caught       every time an agent said "done", and what backed it (--json)
+                     --rerun runs your project's own checks on clean copies to see if it was true (--id, --limit)
+  trail rules        rules your agents pass to each other that nobody gave, and what you really said (--json · --all · --open)
+                     keep <id> makes one yours · stop <id> takes it out of your files, preview until --yes (--tell <file>)
   trail card         create a shareable summary image, a share link and post text   (--copy · --open · --json)
                      --short leaves the picture rows out of the link, for places where a long URL looks bad
   trail archive      keep transcripts after Claude Code deletes them (30 days by default)   (--client claude|codex|all)
@@ -106,6 +110,7 @@ if (cmd === 'methods') {
 }
 else if (flag('version') || argv[0] === '-v') { const { trailVersion } = await import('../src/feedback.mjs'); console.log(trailVersion()); }
 else if (flag('help') || argv[0] === '-h' || cmd === 'help') console.log(HELP);
+else if (cmd === 'rules') { const { rulesCommand } = await import('../src/rules-cli.mjs'); try { process.exitCode = await rulesCommand({ args: argv.slice(1).filter((a, i, all) => !a.startsWith('--') && !['--limit', '--since', '--client', '--tell', '--out'].includes(all[i - 1])), flag, val, opts, C: palette(opts.plain), bin: fileURLToPath(import.meta.url) }); } catch (e) { process.stderr.write(`trail rules: ${e.message}\n`); process.exitCode = 1; } }
 else if (flag('demo') || cmd === 'demo') { const { demo } = await import('../src/demo.mjs'); await demo(fileURLToPath(import.meta.url)); }
 else if (cmd === 'scan') await scanView(opts);
 else if (cmd === 'explore') await explore();
@@ -300,6 +305,37 @@ else if (cmd === 'archive') {
 else if (cmd === 'privacy') {
   if (val('pii')) { const { setPii, opfPath } = await import('../src/pii.mjs'); const on = val('pii') === 'on'; setPii(on); console.log(on ? `Personal-data masking is on.${opfPath() ? '' : ' Install OpenAI Privacy Filter first: pip install git+https://github.com/openai/privacy-filter (until then, sync --with-titles and deepen will refuse to send).'}` : 'Personal-data masking is off.'); }
   else { const { privacyText, privacyReport } = await import('../src/privacy.mjs'); console.log(flag('json') ? JSON.stringify(privacyReport(), null, 1) : '\n' + privacyText(palette(opts.plain)) + '\n'); }
+}
+else if (cmd === 'caught') {
+  // Listing only reads transcripts. --rerun runs the project's own checks on clean copies, so it is always asked for.
+  const { allClaims, rerunClaim, byWeakest } = await import('../src/caught.mjs'); const { redactDeep } = await import('../src/redact.mjs');
+  const C = palette(opts.plain); const json = flag('json'); const note = (x) => { if (!json && process.stderr.isTTY) process.stderr.write(`\r\x1b[K${x}`); };
+  const { sessions, failed, claims, roots } = await allClaims({ ...opts, onProgress: (n, of) => note(`reading ${n} of ${of} sessions`) }); note('');
+  const open = claims.filter((c) => !c.disclosed); const count = (k) => open.filter((c) => c.evidence === k).length;
+  const id = val('id'); const limit = +(val('limit') || (flag('rerun') ? 5 : 15));
+  const pick = (id ? claims.filter((c) => c.id === id) : open.filter((c) => flag('all') || c.evidence !== 'after' || c.editedTests.length)).sort(byWeakest);
+  const totals = { sessions, unreadable: failed, claims: claims.length, said_what_was_unchecked: claims.length - open.length, check_failed_last: count('failed'), never_checked: count('none'), changed_after_check: count('before'), checked_last: count('after'), can_be_rerun: pick.filter((c) => !c.uncommitted).length };
+  if (id && !pick.length) { console.error(`No claim matches "${id}".`); process.exitCode = 1; }
+  else if (!flag('rerun')) {
+    if (json) console.log(JSON.stringify(redactDeep({ totals, claims: pick.slice(0, limit) }), null, 1));
+    else {
+      console.log(`\n${C.b}${claims.length} time${claims.length === 1 ? "" : "s"} an agent changed code and said it was done${C.r}  ${C.dim}from ${sessions} session${sessions === 1 ? "" : "s"}${C.r}\n  ${totals.checked_last} checked after the last change · ${totals.changed_after_check} changed again after the check · ${totals.never_checked} never checked\n  ${totals.check_failed_last} where the last check failed · ${totals.said_what_was_unchecked} where the agent said what was unchecked\n  ${C.dim}Not checked does not mean wrong. trail caught --rerun runs the checks on a clean copy to find out.${C.r}\n`);
+      const W = { failed: 'last check failed', none: 'never checked', before: 'changed after check', after: 'checked' };
+      for (const c of redactDeep(pick.slice(0, limit))) console.log(`  ${c.id}  ${String(c.ts).slice(0, 10)}  ${W[c.evidence].padEnd(19)}  “${c.quote.slice(0, 90)}”${c.uncommitted ? `  ${C.dim}(not committed)${C.r}` : ''}`);
+      console.log('');
+    }
+  } else {
+    const results = []; for (const c of (id ? pick : pick.filter((x) => !x.uncommitted)).slice(0, limit)) results.push(await rerunClaim(c, { check: val('check'), roots, timeout: +(val('timeout') || 600) * 1000, onStep: (x) => note(`${c.id}: ${x}`) }));
+    note('');
+    if (json) console.log(JSON.stringify(redactDeep({ totals, results }), null, 1));
+    else for (const r of redactDeep(results)) {
+      const head = { caught: 'CAUGHT', look: 'LOOK', holds: 'HOLDS', unknown: 'UNKNOWN' }[r.verdict];
+      console.log(`\n${C.b}${head}${C.r}  ${r.claim.id}  “${r.claim.quote}”`);
+      if (r.cmd) console.log(`  ${r.cmd}${r.dir ? ` in ${r.dir}` : ''} at ${r.head.slice(0, 9)}: ${r.runs.map((x) => `${x.on} ${x.status}`).join(', ')}`);
+      if (r.why) console.log(`  ${r.why}`);
+      if (r.verdict === 'look') { console.log('  The agent changed these tests. The originals fail on its code. That can be right if the behavior was meant to change.'); for (const t of r.tests.slice(0, 3)) console.log(`  ${t.file}\n    - ${t.removed[0]}${t.added[0] ? `\n    + ${t.added[0]}` : ''}`); }
+    }
+  }
 }
 else if (cmd === 'credits') console.log('\n' + creditsText(palette(opts.plain)));
 else if (cmd === 'card') {
