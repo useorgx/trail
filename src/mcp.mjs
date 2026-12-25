@@ -2,8 +2,8 @@
 // Read-only by design: an agent can learn from your history, but only a person adopts a fix.
 //   claude mcp add trail -- npx -y @useorgx/trail mcp
 import readline from 'node:readline';
-import { loadSessions, loadAdoptions } from './store.mjs';
-import { corpus } from './metrics.mjs';
+import { loadSessions } from './store.mjs';
+import { readCorpus } from './marks.mjs';
 import { actionFor, effectText, wallId } from './actions.mjs';
 import { matchWall, PREDICATES } from './guard.mjs';
 import { wallById } from './walls.mjs';
@@ -32,7 +32,7 @@ const TOOLS = [
 ];
 
 let cache = null;
-const data = () => { if (!cache) { const sessions = loadSessions(); cache = { sessions, K: corpus(sessions, loadAdoptions()) }; } return cache; };
+const data = () => { if (!cache) { const sessions = loadSessions(); cache = { sessions, K: readCorpus(sessions) }; } return cache; };
 
 function call(name, a = {}) {
   if (name === 'trail_check') {

@@ -3,6 +3,7 @@
 import { palette, clip, pad, vlen, braid, spark, bar, fmt, pct, statusWord, originMark, shortDate, LEGEND, GLYPH } from './term.mjs';
 import { loadSessions, loadAdoptions, loadLabels, appendLabel } from '../store.mjs';
 import { corpus, threadMetrics } from '../metrics.mjs';
+import { mutedSigs } from '../marks.mjs';
 import { adopt, ruleFor, targetsFor } from '../adopt.mjs';
 import { modelInfo } from '../model.mjs';
 import { actionFor, effectText, copy } from '../actions.mjs';
@@ -17,7 +18,7 @@ export async function explore(opts = {}) {
   if (!out.isTTY || !inp.isTTY) { console.log('trail explore needs an interactive terminal. Try `trail scan --plain` instead.'); return; }
   let sessions = loadSessions(); let adoptions = loadAdoptions(); let labels = loadLabels();
   if (!sessions.length) { console.log('Nothing read yet. Run `trail` first.'); return; }
-  let K = corpus(sessions, adoptions);
+  let K = corpus(sessions, adoptions, { muted: mutedSigs() });
   const threads = []; for (const s of sessions) for (const t of s.threads) threads.push({ ...t, s });
   threads.reverse(); // newest first
   const S = { tab: opts.tab ?? 0, sel: [0, 0, 0, 0, 0], top: [0, 0, 0, 0, 0], open: new Set(), detail: null, q: '', typing: false, filter: { origin: 'all', status: 'all' }, modal: null, card: null, toast: '', teach: null };
@@ -209,7 +210,7 @@ export async function explore(opts = {}) {
   function move(d) { if (S.modal) { S.modal.sel = (S.modal.sel + d + S.modal.targets.length) % S.modal.targets.length; return; } if (S.detail?.kind === 'session') { S.detail.sel = Math.max(0, Math.min(S.detail.s.threads.length - 1, S.detail.sel + d)); return; } const n = listLen(); S.sel[S.tab] = Math.max(0, Math.min(n - 1, S.sel[S.tab] + d)); }
   function enter() {
     if (S.modal && process.env.TRAIL_DEMO) { S.modal = null; S.toast = 'Demo: nothing is written. On your own history this adds the fix to that file.'; return; }
-    if (S.modal) { const t = S.modal.targets[S.modal.sel]; const r = adopt(S.modal.wall, t.file); adoptions = loadAdoptions(); K = corpus(sessions, adoptions); S.modal = null; S.toast = `Adopted → ${r.target}`; return; }
+    if (S.modal) { const t = S.modal.targets[S.modal.sel]; const r = adopt(S.modal.wall, t.file); adoptions = loadAdoptions(); K = corpus(sessions, adoptions, { muted: mutedSigs() }); S.modal = null; S.toast = `Adopted → ${r.target}`; return; }
     if (S.detail?.kind === 'session') { const t = S.detail.s.threads[S.detail.sel]; S.detail = { kind: 'thread', t: { ...t, s: S.detail.s }, back: S.detail }; return; }
     if (S.tab === 0) { S.tab = 1; return; }
     if (S.tab === 1) { const w = filteredWalls()[S.sel[1]]; if (w) S.open.has(w.sig) ? S.open.delete(w.sig) : S.open.add(w.sig); return; }

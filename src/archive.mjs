@@ -46,6 +46,7 @@ export function archivedOnly({ since } = {}) {
   for (const client of Object.keys(ROOTS)) {
     const base = path.join(ARCHIVE, client);
     for (const gz of walk(base, (n) => n.endsWith('.jsonl.gz'))) {
+      if (gz.includes(`${path.sep}subagents${path.sep}`)) continue; // counted with their session (readClaudeSubagentUsage), not as sessions
       const original = path.join(ROOTS[client](), path.relative(base, gz).replace(/\.gz$/, ''));
       if (fs.existsSync(original)) continue; // the live file is read instead
       const st = fs.statSync(gz); if (since && st.mtime < since) continue;

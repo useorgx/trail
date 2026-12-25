@@ -6,15 +6,15 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { loadSessions, loadAdoptions, P } from './store.mjs';
-import { corpus } from './metrics.mjs';
+import { loadSessions, P } from './store.mjs';
+import { readCorpus } from './marks.mjs';
 import { ruleFor } from './adopt.mjs';
 import { actionFor, effectText } from './actions.mjs';
 
 const WEB = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'web', 'index.html');
 
 export function ledgerData() {
-  const sessions = loadSessions(); const K = corpus(sessions, loadAdoptions());
+  const sessions = loadSessions(); const K = readCorpus(sessions);
   const projects = {}; const threads = [];
   for (const s of sessions) {
     projects[s.project] = (projects[s.project] || 0) + s.threads.length;

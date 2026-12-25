@@ -2,8 +2,10 @@
 import { palette, clip, braid, bar, fmt, originMark } from './term.mjs';
 import { scan } from '../scan.mjs';
 import { wallById } from '../walls.mjs';
-import { loadSessions, loadAdoptions } from '../store.mjs';
-import { corpus } from '../metrics.mjs';
+import { loadSessions, loadAdoptions, discover } from '../store.mjs';
+import { readCorpus, mutedSigs, markedLine } from '../marks.mjs';
+import { ratchet, ratchetLine, loadLastRun, saveLastRun } from '../ratchet.mjs';
+import { wallId } from '../actions.mjs';
 import { buildGuard } from '../guard.mjs';
 import { ruleFor } from '../adopt.mjs';
 import { headline, expiringSoon } from '../headline.mjs';
@@ -58,10 +60,10 @@ export async function scanView(opts) {
   if (timer) { clearInterval(timer); frame(); await new Promise((r) => setTimeout(r, 450)); }
   restore();
   // Refresh prevention rules from everything read so far.
-  try { buildGuard(corpus(loadSessions(), loadAdoptions()).walls.map((w) => ({ ...w, rule: ruleFor(w) }))); } catch {}
+  const all = loadSessions(); const K2 = readCorpus(all); const h = headline(all, mutedSigs());
+  try { buildGuard(K2.walls.map((w) => ({ ...w, rule: ruleFor(w) }))); } catch {}
   const say = (s) => out.write(s + '\n');
   say('');
-  const all = loadSessions(); const h = headline(all);
   if (!res.todo && !all.length) {
     // A first run with no history is not "up to date": say where trail looked and offer the demo.
     say(`  ${C.b}${res.files ? `Found ${fmt(res.files)} history files, but none with agent work in them.` : 'No agent sessions found on this machine.'}${C.r}`);
@@ -69,8 +71,11 @@ export async function scanView(opts) {
     say(`  ${C.mid}See it on a made-up history: ${C.lime}trail --demo${C.r}${C.mid}  ·  Something missing? ${C.lime}trail feedback${C.r}`);
     return res;
   }
+  // The ratchet: what held, what came back, what is new since the last run (src/ratchet.mjs).
+  const adoptions = loadAdoptions(); const rl = ratchetLine(ratchet(K2, adoptions, loadLastRun()));
+  if (rl) say(`  ${C.mid}${rl}${C.r}`);
+  try { saveLastRun(K2); } catch {}
   say(`  ${C.b}${res.todo ? `Read ${fmt(res.todo)} sessions (${fmt(res.bytes / 1e6)} MB) in ${res.secs.toFixed(1)}s` : 'Up to date. Nothing new since the last read.'}${C.r}${C.mid} · $0.00 · nothing left this machine${C.r}`);
-  const K2 = corpus(all, loadAdoptions());
   if (K2.tot.pricedSessions) say(`  ${C.mid}Estimated spend at list prices: ${C.ink}$${fmt(Math.round(K2.tot.costUsd))}${C.mid}, ${coverage(K2.tot.pricedSessions, K2.tot.sessions)}; ${C.coral}$${fmt(Math.round(K2.tot.detourUsd))}${C.mid} of it on recoveries and repeated failures. (Your plan may bill differently.)${C.r}`);
   const unlisted = Object.values(K2.tot.unpricedModels).reduce((a, n) => a + n, 0);
   if (K2.tot.pricedSessions && (K2.tot.noTokenSessions || unlisted)) say(`  ${C.dim}Not priced: ${[K2.tot.noTokenSessions ? `${fmt(K2.tot.noTokenSessions)} sessions whose logs carry no token counts` : '', unlisted ? `${fmt(unlisted)} on models with no list price yet` : ''].filter(Boolean).join(', ')}.${C.r}`);
@@ -79,9 +84,23 @@ export async function scanView(opts) {
   const soon = expiringSoon(all);
   if (soon) say(`  ${C.amber}${fmt(soon)} Claude Code transcripts will be deleted by Claude Code within 7 days (it keeps ${claudeRetention()} days).${C.r}${C.mid} trail keeps their outlines; \`trail archive\` keeps the transcripts too.${C.r}`);
   if (res.failures.length) say(`  ${C.dim}${res.failures.length} files could not be read.${C.r}`);
+  if (discover.unreadable) say(`  ${C.dim}${fmt(discover.unreadable)} compressed Codex sessions were not read: this Node cannot read zstd. Node 22.15 or later can.${C.r}`);
+  const ml = markedLine(K2); if (ml) say(`  ${C.dim}${ml}${C.r}`);
   if (all.length) {
     say('');
-    say(`  ${C.dim}next  ${C.lime}trail card${C.dim}      a shareable image and link of this${C.r}`);
+    // A local wall that matches a named fix in the catalog (src/walls.mjs) is offered first, with the rule it would
+    // write. No adopter count is shown: a default scan is offline, and a count is only ever shown when the server
+    // reports it as measured (5 or more adopters).
+    const taken = new Set(adoptions.map((a) => a.sig)); const named = K2.walls.filter((w) => w.named && wallById(w.sig) && !taken.has(w.sig));
+    const fix = named.find((w) => w.sig !== 'denied-other') || named[0];
+    if (fix) {
+      const W = Math.min(out.columns || 100, 118);
+      say(`  ${C.dim}next  ${C.lime}trail adopt ${wallId(fix.sig)}${C.dim}  the named fix for “${fix.name}”, hit in ${fmt(fix.sessions)} sessions${C.r}`);
+      const rule = ruleFor(fix); const room = W - 14;
+      say(`  ${C.dim}        + ${rule.length > room ? rule.slice(0, room - 1).replace(/\s+\S*$/, '') + '…' : rule}${C.r}`);
+      say(`  ${C.dim}        shows the full rule and asks before it writes · remove with trail unadopt ${wallId(fix.sig)}${C.r}`);
+    }
+    say(`  ${C.dim}${fix ? '    ' : 'next'}  ${C.lime}trail card${C.dim}      a shareable image and link of this${C.r}`);
     say(`  ${C.dim}      ${C.lime}trail walls${C.dim}     the failures worth fixing${C.r}`);
     say(`  ${C.dim}      ${C.lime}trail feedback${C.dim}  tell us what was wrong or missing${C.r}`);
   }

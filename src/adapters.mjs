@@ -11,24 +11,31 @@ import { observeOrgxResult, observesOrgxResult, ORGX_RESULT_MAX_BYTES } from './
 let onBytes = null;
 export const setByteListener = (fn) => { onBytes = fn; };
 
-const usageRecord = (m, u) => ({ model: m.model, input: u.input_tokens | 0, cacheWrite: u.cache_creation_input_tokens | 0, cached: u.cache_read_input_tokens | 0, output: u.output_tokens | 0 });
+// cacheWrite1h: the part of the cache writes kept for an hour, which Anthropic lists at a higher price (src/cost.mjs).
+const usageRecord = (m, u) => ({ model: m.model, input: u.input_tokens | 0, cacheWrite: u.cache_creation_input_tokens | 0, cacheWrite1h: u.cache_creation?.ephemeral_1h_input_tokens | 0, cached: u.cache_read_input_tokens | 0, output: u.output_tokens | 0 });
 /**
  * Token records of a Claude Code session's subagents, one per message id. Newer Claude Code writes them beside the
- * transcript in <session>/subagents/agent-*.jsonl; older versions wrote them inline as sidechain lines (`inline`).
+ * transcript in <session>/subagents/agent-*.jsonl, and workflow agents one level down in
+ * <session>/subagents/workflows/<id>/agent-*.jsonl; older versions wrote them inline as sidechain lines (`inline`).
+ * Archived copies (`trail archive`) are the same files gzipped.
  */
 export async function readClaudeSubagentUsage(file, inline = new Map()) {
-  const byId = new Map(inline); const dir = path.join(file.replace(/\.jsonl(\.gz)?$/, ''), 'subagents');
-  let names = []; try { names = fs.readdirSync(dir); } catch {}
-  for (const n of names) { if (!n.endsWith('.jsonl')) continue;
-    for await (const l of lines(path.join(dir, n))) { if (!l.includes('"usage"')) continue; const d = safeJSON(l); const u = d?.type === 'assistant' && d.message?.usage; if (u && d.message.id) byId.set(d.message.id, usageRecord(d.message, u)); } }
+  const byId = new Map(inline); const files = [];
+  const walk = (dir, depth) => { let ents = []; try { ents = fs.readdirSync(dir, { withFileTypes: true }); } catch {}
+    for (const e of ents) { if (e.isDirectory()) { if (depth < 4) walk(path.join(dir, e.name), depth + 1); } else if (/\.jsonl(\.gz)?$/.test(e.name)) files.push(path.join(dir, e.name)); } };
+  walk(path.join(file.replace(/\.jsonl(\.gz)?$/, ''), 'subagents'), 0);
+  for (const f of files) for await (const l of lines(f)) { if (!l.includes('"usage"')) continue; const d = safeJSON(l); const u = d?.type === 'assistant' && d.message?.usage; if (u && d.message.id) byId.set(d.message.id, usageRecord(d.message, u)); }
   return [...byId.values()];
 }
+
+/** Codex compresses finished rollouts with zstd. Node reads it from 22.15; older Nodes skip those files and say so. */
+export const canReadZstd = () => typeof zlib.createZstdDecompress === 'function';
 
 async function* lines(file) {
   const raw = fs.createReadStream(file, { highWaterMark: 1 << 20 });
   if (onBytes) raw.on('data', (b) => onBytes(b.length));
   // Archived transcripts (trail archive) are gzipped; read them the same way.
-  const input = file.endsWith('.gz') ? raw.pipe(zlib.createGunzip()) : raw;
+  const input = file.endsWith('.gz') ? raw.pipe(zlib.createGunzip()) : file.endsWith('.zst') ? raw.pipe(zlib.createZstdDecompress()) : raw;
   const rl = readline.createInterface({ input, crlfDelay: Infinity });
   for await (const l of rl) yield l;
 }
@@ -59,9 +66,9 @@ export async function readClaude(file, options = {}) {
     // Subagent turns are not threaded, but their tokens are part of what the session cost.
     if (d.isSidechain) { const su = d.type === 'assistant' && d.message?.usage; if (su && d.message.id) (state.sideUsage ||= new Map()).set(d.message.id, usageRecord(d.message, su)); continue; }
     const ts = d.timestamp; if (ts) { start ??= ts; end = ts; }
-    cwd ??= d.cwd; if (d.message?.model !== '<synthetic>') model ??= d.message?.model; // '<synthetic>' marks a message Claude Code wrote itself
+    cwd ??= d.cwd; if (d.gitBranch) state.branch = d.gitBranch; if (d.message?.model !== '<synthetic>') model ??= d.message?.model; // '<synthetic>' marks a message Claude Code wrote itself
     const u = d.type === 'assistant' && d.message?.usage;
-    if (u && d.message.id) { const prev = usageById.get(d.message.id); usageById.set(d.message.id, { i: prev ? prev.i : ev.length, ts: prev ? prev.ts : ts, model: d.message.model, input: u.input_tokens | 0, cacheWrite: u.cache_creation_input_tokens | 0, cached: u.cache_read_input_tokens | 0, output: u.output_tokens | 0 }); }
+    if (u && d.message.id) { const prev = usageById.get(d.message.id); usageById.set(d.message.id, { i: prev ? prev.i : ev.length, ts: prev ? prev.ts : ts, ...usageRecord(d.message, u) }); }
     if (d.permissionMode) modes[d.permissionMode] = (modes[d.permissionMode] || 0) + 1;
     let c = d.message?.content; if (typeof c === 'string') c = [{ type: 'text', text: c }];
     if (!Array.isArray(c)) continue;
@@ -97,8 +104,8 @@ export async function readClaude(file, options = {}) {
   }
   Object.assign(state, { lastTool, lastToolId, start, end, cwd, model });
   const usageEvents = [...usageById.values()];
-  const usage = usageEvents.length ? usageEvents.reduce((a, x) => ({ input: a.input + x.input, cacheWrite: a.cacheWrite + x.cacheWrite, cached: a.cached + x.cached, output: a.output + x.output }), { input: 0, cacheWrite: 0, cached: 0, output: 0 }) : null;
-  return { client: 'claude', start, end, cwd, model, mode: topMode(modes), ev, reasoning, usage, usageEvents, sideUsage: state.sideUsage || new Map() };
+  const usage = usageEvents.length ? usageEvents.reduce((a, x) => ({ input: a.input + x.input, cacheWrite: a.cacheWrite + x.cacheWrite, cacheWrite1h: a.cacheWrite1h + x.cacheWrite1h, cached: a.cached + x.cached, output: a.output + x.output }), { input: 0, cacheWrite: 0, cacheWrite1h: 0, cached: 0, output: 0 }) : null;
+  return { client: 'claude', start, end, cwd, model, branch: state.branch || null, mode: topMode(modes), ev, reasoning, usage, usageEvents, sideUsage: state.sideUsage || new Map() };
 }
 
 // Codex writes two views of the same work. Older rollouts only have raw model items (function_call / *_output),
@@ -154,6 +161,8 @@ function codexItem(it, ts, sink) {
   }
 }
 
+const num = (x) => Number(x) || 0; // not `| 0`: a long session's running total passes 2^31 tokens
+const CODEX_FIELDS = ['input_tokens', 'cached_input_tokens', 'output_tokens', 'reasoning_output_tokens'];
 export async function readCodex(file, options = {}) {
   const state = options.state || {}; state.dirty = new Set();
   const items = state.items ||= { ev: [], reasoning: [], cwd: null }; const usageEvents = state.usageEvents ||= [];
@@ -163,13 +172,21 @@ export async function readCodex(file, options = {}) {
     const head = l.slice(0, 220);
     if (head.includes('"item_completed"')) { const d = safeJSON(l); const it = d?.payload?.item; if (it) { codexItem(it, d.timestamp, items); start ??= d.timestamp; end = d.timestamp || end; } continue; }
     if (head.includes('"token_count"')) {
-      const d = safeJSON(l); const info = d?.payload?.info; const last = info?.last_token_usage;
-      if (info?.total_token_usage) usage = info.total_token_usage;
-      if (last) usageEvents.push({ i: items.ev.length, ts: d.timestamp, input: last.input_tokens | 0, cached: last.cached_input_tokens | 0, output: last.output_tokens | 0, reasoning: last.reasoning_output_tokens | 0 });
+      // The running total is the source: what this rollout used is how far the total moved. A forked or resumed
+      // rollout starts from its parent's total (only its first turn is its own), and the same count is often written
+      // more than once, so neither the final total nor the sum of per-turn records is this session's usage.
+      const d = safeJSON(l); const info = d?.payload?.info; const total = info?.total_token_usage; const last = info?.last_token_usage;
+      if (total) {
+        const prev = state.prevTotal; const fresh = !prev || num(total.total_tokens) < num(prev.total_tokens); const own = {};
+        for (const f of CODEX_FIELDS) own[f] = fresh ? (last ? Math.min(num(total[f]), num(last[f])) : num(total[f])) : Math.max(0, num(total[f]) - num(prev[f]));
+        state.prevTotal = total; usage ||= Object.fromEntries(CODEX_FIELDS.map((f) => [f, 0])); for (const f of CODEX_FIELDS) usage[f] += own[f];
+        if (own.input_tokens || own.output_tokens) usageEvents.push({ i: items.ev.length, ts: d.timestamp, input: own.input_tokens, cached: own.cached_input_tokens, output: own.output_tokens, reasoning: own.reasoning_output_tokens });
+      }
       continue;
     }
     if (head.includes('"turn_aborted"')) { interrupts++; continue; }
-    if (head.includes('"turn_context"')) { if (!cwd) cwd = fileUrl(safeJSON(l)?.payload?.cwd) || safeJSON(l)?.payload?.cwd || null; continue; }
+    // Every turn names its model; thread_settings_applied is missing from many rollouts, and a session with no model has no price.
+    if (head.includes('"turn_context"')) { const tc = (!cwd || !model) && safeJSON(l)?.payload; if (tc) { cwd ||= fileUrl(tc.cwd) || tc.cwd || null; if (typeof tc.model === 'string') model ??= tc.model; } continue; }
     if (/"type":"(world_state|token_usage_record|inter_agent)/.test(head)) continue;
     if (/"type":"reasoning"/.test(l.slice(0, 400))) {
       // Raw reasoning is encrypted; the summary, when present, is the readable part.
@@ -191,7 +208,7 @@ export async function readCodex(file, options = {}) {
     const d = safeJSON(l); if (!d) continue;
     const ts = d.timestamp; if (ts) { start ??= ts; end = ts; }
     const p = d.payload || {};
-    if (d.type === 'session_meta') { cwd ??= p.cwd; continue; }
+    if (d.type === 'session_meta') { cwd ??= p.cwd; if (typeof p.git?.branch === 'string') state.branch = p.git.branch; continue; }
     if (p.type === 'message') {
       const x = (p.content || []).map((c) => c.text || '').join(' ').trim();
       if (!x) continue;
@@ -225,6 +242,6 @@ export async function readCodex(file, options = {}) {
   // Structured items when the rollout has them (current Codex), raw items otherwise (older rollouts).
   Object.assign(state, { usage, interrupts, start, end, cwd, model });
   const useItems = items.ev.length > 0;
-  return { client: 'codex', start, end, cwd: cwd || items.cwd, model, mode: topMode(modes), ev: useItems ? items.ev : ev, reasoning: useItems ? items.reasoning : reasoning,
-    usage: usage ? { input: usage.input_tokens | 0, cached: usage.cached_input_tokens | 0, output: usage.output_tokens | 0, reasoning: usage.reasoning_output_tokens | 0 } : null, usageEvents: useItems ? usageEvents : [], interrupts, format: useItems ? 'items' : 'raw' };
+  return { client: 'codex', start, end, cwd: cwd || items.cwd, model, branch: state.branch || null, mode: topMode(modes), ev: useItems ? items.ev : ev, reasoning: useItems ? items.reasoning : reasoning,
+    usage: usage ? { input: num(usage.input_tokens), cached: num(usage.cached_input_tokens), output: num(usage.output_tokens), reasoning: num(usage.reasoning_output_tokens) } : null, usageEvents: useItems ? usageEvents : [], interrupts, format: useItems ? 'items' : 'raw' };
 }

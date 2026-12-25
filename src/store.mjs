@@ -8,8 +8,9 @@ import { redactDeep } from './redact.mjs';
 import { archivedOnly } from './archive.mjs';
 import { discoverCopilot, discoverGemini, discoverDroid } from './adapters-json.mjs';
 import { withIntegrity } from './integrity.mjs';
+import { canReadZstd } from './adapters.mjs';
 
-export const VERSION = 'trail-2.2';
+export const VERSION = 'trail-2.3';
 export const HOME = process.env.TRAIL_HOME || path.join(os.homedir(), '.orgx', 'trail');
 export const P = {
   index: path.join(HOME, 'index.json'),
@@ -172,7 +173,14 @@ export function discover({ since, client } = {}) {
     }
   };
   if (!client || client === 'claude') walk(path.join(H, '.claude', 'projects'), (n) => n.endsWith('.jsonl'), 'claude');
-  if (!client || client === 'codex') walk(path.join(H, '.codex', 'sessions'), (n) => n.startsWith('rollout-') && n.endsWith('.jsonl'), 'codex');
+  // Codex compresses finished rollouts (rollout-*.jsonl.zst) and moves archived ones to ~/.codex/archived_sessions.
+  if (!client || client === 'codex') { const zst = canReadZstd(); const before = out.length; let skipped = 0;
+    const isRollout = (n) => n.startsWith('rollout-') && (n.endsWith('.jsonl') || (n.endsWith('.jsonl.zst') && (zst || !++skipped)));
+    for (const d of ['sessions', 'archived_sessions']) walk(path.join(H, '.codex', d), isRollout, 'codex');
+    // The same rollout can exist plain and compressed, or live and archived: read the plain or live one.
+    const seen = new Set(); const mine = out.splice(before).sort((a, b) => a.file.endsWith('.zst') - b.file.endsWith('.zst'));
+    for (const f of mine) { const k = path.basename(f.file).replace(/\.zst$/, ''); if (!seen.has(k)) { seen.add(k); out.push(f); } }
+    discover.unreadable = skipped; }
   if (!client || client === 'opencode') out.push(...discoverOpenCode(since));
   if (!client || client === 'cursor') out.push(...discoverCursor(since));
   if (!client || client === 'copilot') out.push(...discoverCopilot(since));

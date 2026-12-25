@@ -20,7 +20,8 @@ export function threadMetrics(t) {
   };
 }
 
-export function corpus(sessions, adoptions = []) {
+/** `muted`: wall signatures a person marked expected or wrong (src/marks.mjs). They leave the counts and are listed under `marked`. */
+export function corpus(sessions, adoptions = [], { muted = new Set() } = {}) {
   const W = new Map(); const walls = new Map(); const seenWall = new Set();
   const tot = { sessions: 0, threads: 0, tools: 0, errs: 0, denied: 0, asks: 0, human: 0, cont: 0, hooks: 0, compactions: 0,
     outcome: 0, abandoned: 0, open: 0, unresolved: 0, surprise: 0, discovery: 0, recovered: 0, walled: 0, backs: 0, ships: 0,
@@ -57,7 +58,7 @@ export function corpus(sessions, adoptions = []) {
       if (a.samples.length < 3 && !a.samples.includes(x.sample)) a.samples.push(x.sample);
       a.list.push({ id: s.id, start: s.start, project: s.project, client: s.client, cwd: s.cwd, mode: s.mode, n: x.n });
       a.detourUsd += detour / Math.max(1, (s.walls || []).length);
-      walls.set(x.sig, a); tot.wallCalls += x.n; w.wallCalls += x.n;
+      walls.set(x.sig, a); if (muted.has(x.sig)) { a.muted = true; continue; } tot.wallCalls += x.n; w.wallCalls += x.n;
       if (seenWall.has(x.sig)) tot.rediscoveryCalls += x.n; else seenWall.add(x.sig);
     }
   }
@@ -69,7 +70,7 @@ export function corpus(sessions, adoptions = []) {
     a.adopted = adoptionEffect(a, ad, sessions);
   }
   const wallList = [...walls.values()].filter((a) => a.named || a.sessions >= 3).sort((a, b) => b.sessions - a.sessions);
-  return { tot, weeks: [...W.values()].sort((a, b) => a.wk.localeCompare(b.wk)), walls: wallList, conf };
+  return { tot, weeks: [...W.values()].sort((a, b) => a.wk.localeCompare(b.wk)), walls: wallList.filter((a) => !a.muted), marked: wallList.filter((a) => a.muted), conf };
 }
 
 const HOME_RULE = /\/\.(claude|codex)\//;
