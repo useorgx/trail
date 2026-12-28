@@ -1,0 +1,55 @@
+name: Pull request check
+# Called from a repository that turned this on in OrgX. It checks one pull
+# request on a clean copy, with the coding agent plan its owner already has.
+# How it works, and what it can and cannot reach: pull-request-check/README.md
+on:
+  workflow_call:
+    inputs:
+      agent: { description: "claude, codex or copilot", type: string, default: claude }
+      number: { description: "Pull request number. Not needed when a pull request started the run.", type: string, default: "" }
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN: { required: false }
+      ANTHROPIC_API_KEY: { required: false }
+      CODEX_ACCESS_TOKEN: { required: false }
+      OPENAI_API_KEY: { required: false }
+      COPILOT_GITHUB_TOKEN: { required: false }
+
+jobs:
+  check:
+    name: Check on a clean copy
+    # Always GitHub's own machine: a result from anyone else's is not accepted.
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 22, package-manager-cache: false }
+      # This file and the program it starts must be the same version. GitHub signs which commit this file came from.
+      - name: Get this workflow's own program
+        run: |
+          set -euo pipefail
+          sha=$(curl -sSf -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=orgx-version" \
+            | node -e 'const t=JSON.parse(require("fs").readFileSync(0,"utf8")).value;process.stdout.write(JSON.parse(Buffer.from(t.split(".")[1],"base64url")).job_workflow_sha)')
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          git init -q "$RUNNER_TEMP/orgx"
+          git -C "$RUNNER_TEMP/orgx" fetch -q --depth=1 https://github.com/useorgx/trail.git "$sha"
+          git -C "$RUNNER_TEMP/orgx" checkout -q --detach FETCH_HEAD
+      - name: Get the agent's own program
+        env:
+          AGENT: ${{ inputs.agent }}
+        run: |
+          set -euo pipefail
+          package=$(node "$RUNNER_TEMP/orgx/pull-request-check/package-of.mjs" "$AGENT")
+          mkdir "$RUNNER_TEMP/agent"
+          npm install --prefix "$RUNNER_TEMP/agent" --no-audit --no-fund --loglevel=error "$package"
+      - name: Check the pull request
+        run: node "$RUNNER_TEMP/orgx/pull-request-check/main.mjs"
+        env:
+          ORGX_AGENT: ${{ inputs.agent }}
+          ORGX_NUMBER: ${{ github.event.pull_request.number || inputs.number }}
+          ORGX_AGENT_DIR: ${{ runner.temp }}/agent
+          GITHUB_TOKEN: ${{ github.token }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CODEX_ACCESS_TOKEN: ${{ secrets.CODEX_ACCESS_TOKEN }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}

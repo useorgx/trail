@@ -27,3 +27,24 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm pack --dry-run
+
+  # The pull request check with its real container and every agent's real program. The model is a stand-in, so it needs no secret.
+  pull-request-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 22, package-manager-cache: false }
+      - run: docker build -t orgx-pull-request-check pull-request-check
+      - run: |
+          set -euo pipefail
+          packages=()
+          for agent in claude codex copilot; do packages+=("$(node pull-request-check/package-of.mjs "$agent")"); done
+          mkdir "$RUNNER_TEMP/agent"
+          npm install --prefix "$RUNNER_TEMP/agent" --no-audit --no-fund "${packages[@]}"
+      - run: node --test test/pull-request-check.test.mjs
+        env:
+          ORGX_AGENT_DIR: ${{ runner.temp }}/agent
+          ORGX_CHECK_TESTS: all

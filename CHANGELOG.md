@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `pull-request-check/`: a reusable GitHub Actions workflow that checks a pull request on a clean copy, with a Claude Code, Codex or Copilot plan the repository's owner already has. It is not part of the npm package.
+
 ## 0.10.0
 
 Workflow commands: what happened in the last session, a block for the pull request, and a tighter loop on fixes.
