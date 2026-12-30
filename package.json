@@ -1,6 +1,6 @@
 {
   "name": "@useorgx/trail",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "description": "See what your coding agents actually did. Reads Claude Code, Codex, OpenCode, Cursor, GitHub Copilot, Gemini CLI and Factory Droid history into threads of work, walls, and lessons — on your machine, in seconds, with no model and no upload.",
   "type": "module",
   "bin": {
