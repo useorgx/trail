@@ -32,6 +32,7 @@ export function privacyText(C) {
     `  trail sync              counts, move strings, PR numbers and observed OrgX artifact UUIDs; no text, no paths, no prompts`,
     `  trail sync --with-titles  adds thread titles${r.pii.on ? ' (masked by Privacy Filter first)' : ''}`,
     `  trail deepen            agent messages, reasoning and goal evidence, after a quote you confirm${r.pii.on ? '; personal data masked by Privacy Filter first' : ''}`,
+    `  trail pair              your requests and the change go to the reviewing program's maker (Codex or Claude Code), on your own sign-in; nothing goes to OrgX`,
     `  trail adopt / guard     nothing: they write a local file, with a backup`,
     `  trail last / efficiency / receipt --pr / mark   nothing: they read local files; marks and the last-run marker are two small files here`,
     '',

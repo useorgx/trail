@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 0.11.0
+
+### Added
+
+- `trail pair on`: Claude Code writes and Codex reviews, or the other way round with `--writer codex`. When the writer finishes, the reviewer reads the change against the person's own request, read-only, and its problems go straight back to the writer. At most 2 reviews a request (`--rounds`). A review that could not run is reported as not run, never as a pass. `trail pair review` runs one by hand, `trail pair status` counts them, `trail pair off` removes it.
+- `trail receipt --pr` has a line for those reviews when the branch has any.
+
+### Outside the npm package
+
 - `pull-request-check/`: a reusable GitHub Actions workflow that checks a pull request on a clean copy, with a Claude Code, Codex or Copilot plan the repository's owner already has. It is not part of the npm package.
 
 ## 0.10.0

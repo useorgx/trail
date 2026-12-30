@@ -7,6 +7,12 @@ if (process.argv[2] === 'guard' && process.argv[3] === 'hook') {
   const out = await runHook(input); if (out) process.stdout.write(JSON.stringify(out));
   process.exit(0);
 }
+if (process.argv[2] === 'pair') {
+  const { pairCommand } = await import('../src/pair.mjs'); const { fileURLToPath } = await import('node:url');
+  try { process.exitCode = await pairCommand(process.argv.slice(3), fileURLToPath(import.meta.url)); }
+  catch (error) { process.stderr.write(`trail pair: ${error.message}\n`); process.exitCode = 1; }
+  process.exit();
+}
 if (process.argv[2] === 'receipt-hook') {
   const { runReceiptHook, receiptHookWorker, installReceiptHooks, uninstallReceiptHooks, receiptHookStatus } = await import('../src/receipt-hooks.mjs');
   const { fileURLToPath } = await import('node:url');
@@ -93,6 +99,7 @@ const HELP = `orgx trail — see what your coding agents did and where they got 
   trail feedback     tell us what was wrong or missing: opens a prefilled GitHub issue   ("message" · --no-open)
   trail mcp          give your agents tools for reading trail data (claude mcp add trail -- npx -y @useorgx/trail mcp)
   trail guard        stop known repeat failures before they happen   (install | uninstall | status)
+  trail pair         one agent writes, the other maker's agent reviews, no copying   (on | off | status | review)
   trail connect      sign in to OrgX through the OrgX wizard (the one sign-in every OrgX tool shares)
   trail sync         send session outlines (never transcripts) to your OrgX workspace
                      --dry-run shows exactly what would be sent · --with-titles adds thread titles

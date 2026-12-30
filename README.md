@@ -57,6 +57,28 @@ npx -y @useorgx/trail mark <id> expected  # tell Trail a wall is not a problem
 
 Each scan result now opens with a **ratchet line**: how many adopted rules held with no recurrence since adoption, how many recurred, and how many walls are new since the last run. A rule is reported as held only on a like-for-like comparison. When the client or permission mode changed around it, it is listed as not judged. The first run has no earlier run to compare with, so it prints no new-wall count. When one of your walls matches a named fix, the "next" block offers `trail adopt <id>` with the rule it would write. A default scan stays offline, so no adopter count is shown there.
 
+## One agent writes, the other reviews
+
+Let Claude Code write and Codex review, or the other way round, without copying anything between them:
+
+```bash
+npm install -g @useorgx/trail
+cd your-repository
+trail pair on --model gpt-6.3-astra   # Claude Code writes, Codex reviews
+trail pair on --writer codex          # Codex writes, Claude Code reviews
+```
+
+When the writer says it is finished, the other program gets your own words and everything that changed since you asked, new files and commits included. It reads the repository but cannot edit it. A problem goes straight back to the writer, which checks it, fixes it or says why it is wrong, and is reviewed once more. You are told how it ended.
+
+- **It always ends.** At most 2 reviews each time you ask for something (`--rounds 1` to `5`). Anything still open after that is listed for you.
+- **It never pretends.** If the reviewer is signed out, out of quota or too slow, the writer carries on and you see "NOT reviewed" with the reason. That change is included in the next review.
+- **It uses what you already have.** Both programs are your own, with your own plan or key. Every review counts toward the reviewer's limits. Leave `--model` out to use that program's default.
+- **It is off everywhere else.** The two hooks sit in your Claude Code or Codex settings but act only in repositories where you ran `trail pair on`. `trail pair off` removes them with the last one. Codex asks you to trust new hooks once: type `/hooks`.
+
+`trail pair review` runs one review by hand for work from any agent: `--base main` compares with a branch, `--ask "..."` says what was wanted, `--reviewer claude` swaps the reviewer. It exits 1 when there is something to fix. `trail pair` shows the counts, and `trail receipt --pr` adds them to your pull request.
+
+It works on macOS and Linux. Two sessions editing the same checkout see each other's changes, so give each its own worktree. If you only need Claude Code to call Codex, OpenAI's own [Codex plugin for Claude Code](https://github.com/openai/codex-plugin-cc) does that too.
+
 ## Example: find a repeated failure
 
 In a repository with local coding-agent history:
@@ -134,6 +156,7 @@ Local scanning, the demo, browser UI, and MCP require no account or paid model. 
 | `trail receipt --pr` | a collapsible block for a pull request description: checks attempted and passed, walls avoided and hit; counts and named-wall names only (`--copy`, `--json`) |
 | `trail efficiency` | estimated spend with its coverage, the share lost to recoveries and repeated failures, top walls by cost (`--spend <usd>`, `--json`) |
 | `trail methods` | list, publish or remove a current human-ratified OrgX method in a selected repository's AGENTS.md or CLAUDE.md; preview until `--yes` |
+| `trail pair on` | one agent writes and the other maker's agent reviews, with problems handed straight back (`off`, `status`, `review`) |
 | `trail guard install` | stop known repeat failures before they happen in don't-ask runs |
 | `trail card` | create a shareable summary image, a share link that carries the counts itself, and post text (`--short`, `--json`) |
 | `trail caught` | list every time an agent said the work was done after changing code, and whether a check backed it (`--json`). "Not checked" is never reported as wrong. `--rerun` copies the claimed commit to a clean folder, installs its locked dependencies without install scripts, and runs the project's own check there. It reports a catch only when that check fails twice on the claimed commit and passes twice on the commit before the work. If the agent changed a test, the original is run too and the result is left for you to judge. Your project's tests run with your user account's access, so use it on code you trust (`--id`, `--limit`, `--check "npm test"`, `--timeout` in seconds) |
