@@ -2,14 +2,12 @@
 
 ## Unreleased
 
-## 0.11.0
-
 ### Added
 
 - `trail pair on`: Claude Code writes and Codex reviews, or the other way round with `--writer codex`. When the writer finishes, the reviewer reads the change against the person's own request, read-only, and its problems go straight back to the writer. At most 2 reviews a request (`--rounds`). A review that could not run is reported as not run, never as a pass. `trail pair review` runs one by hand, `trail pair status` counts them, `trail pair off` removes it.
 - `trail receipt --pr` has a line for those reviews when the branch has any.
 
-### Changed
+## 0.11.0
 
 - **Printed commands run when pasted.** Started with `npx`, Trail used to print `trail adopt …`, which fails with "command not found" because npx installs nothing. It now prints `npx -y @useorgx/trail adopt …` in that case and the short form for a global install. The removal line written into `AGENTS.md` / `CLAUDE.md` always uses the npx form, so a teammate without Trail can run it. JSON output is unchanged, except that `trail last --json` gives the fix command in the npx form.
 - `trail adopt <id> --everywhere` keeps a rule in your OrgX workspace instead of a file, beside the rules you wrote there, for the AI apps you connect to OrgX. It shows the sentence, asks first, and sends nothing else. `trail unadopt <id> --everywhere` takes it out. Needs `trail connect`.
@@ -17,9 +15,6 @@
 - `trail mcp` tells the agent when no history has been read, where it used to answer with zeros, and picks up a new scan without reconnecting.
 - `trail receipt-hook install` started through npx says that the hook points into npm's temporary folder, and how to make it last.
 - The `codex-sandbox` rule is a few words shorter so it fits an OrgX rule. Its meaning is the same.
-
-### Outside the npm package
-
 - `pull-request-check/`: a reusable GitHub Actions workflow that checks a pull request on a clean copy, with a Claude Code, Codex or Copilot plan the repository's owner already has. It is not part of the npm package.
 
 ## 0.10.0
