@@ -30,6 +30,7 @@ export function privacyText(C) {
     '',
     `${C.b}What leaves this machine${C.r}  ${C.dim}(nothing, unless you run one of these)${C.r}`,
     `  trail sync              counts, move strings, PR numbers and observed OrgX artifact UUIDs; no text, no paths, no prompts`,
+    `  trail adopt <id> --everywhere  one rule, the sentence it shows you first`,
     `  trail sync --with-titles  adds thread titles${r.pii.on ? ' (masked by Privacy Filter first)' : ''}`,
     `  trail deepen            agent messages, reasoning and goal evidence, after a quote you confirm${r.pii.on ? '; personal data masked by Privacy Filter first' : ''}`,
     `  trail adopt / guard     nothing: they write a local file, with a backup`,

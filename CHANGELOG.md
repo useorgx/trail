@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Printed commands run when pasted.** Started with `npx`, Trail used to print `trail adopt …`, which fails with "command not found" because npx installs nothing. It now prints `npx -y @useorgx/trail adopt …` in that case and the short form for a global install. The removal line written into `AGENTS.md` / `CLAUDE.md` always uses the npx form, so a teammate without Trail can run it. JSON output is unchanged, except that `trail last --json` gives the fix command in the npx form.
+- `trail adopt <id> --everywhere` keeps a rule in your OrgX workspace instead of a file, beside the rules you wrote there, for the AI apps you connect to OrgX. It shows the sentence, asks first, and sends nothing else. `trail unadopt <id> --everywhere` takes it out. Needs `trail connect`.
+- `walls`, `goals`, `receipts`, `workstreams`, `search`, `review` and `sync --dry-run` say when nothing has been read yet and what to run, where they used to print zeros or `null`.
+- `trail mcp` tells the agent when no history has been read, where it used to answer with zeros, and picks up a new scan without reconnecting.
+- The `codex-sandbox` rule is a few words shorter so it fits an OrgX rule. Its meaning is the same.
 - `pull-request-check/`: a reusable GitHub Actions workflow that checks a pull request on a clean copy, with a Claude Code, Codex or Copilot plan the repository's owner already has. It is not part of the npm package.
 
 ## 0.10.0

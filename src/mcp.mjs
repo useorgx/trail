@@ -1,8 +1,9 @@
 // `trail mcp`: trail as tools any MCP client (Claude Code, Codex, Cursor) can call.
 // Read-only by design: an agent can learn from your history, but only a person adopts a fix.
 //   claude mcp add trail -- npx -y @useorgx/trail mcp
+import fs from 'node:fs';
 import readline from 'node:readline';
-import { loadSessions } from './store.mjs';
+import { loadSessions, P } from './store.mjs';
 import { readCorpus } from './marks.mjs';
 import { actionFor, effectText, wallId } from './actions.mjs';
 import { matchWall, PREDICATES } from './guard.mjs';
@@ -32,9 +33,14 @@ const TOOLS = [
 ];
 
 let cache = null;
-const data = () => { if (!cache) { const sessions = loadSessions(); cache = { sessions, K: readCorpus(sessions) }; } return cache; };
+// A scan in another terminal replaces files in the store; read them again then, not only after a reconnect.
+const stamp = () => [P.index, P.sessions, P.adoptions].map((f) => { try { return fs.statSync(f).mtimeMs; } catch { return 0; } }).join(':');
+const data = () => { const at = stamp(); if (cache?.at !== at) { if (cache) ledger({ fresh: true }); const sessions = loadSessions(); cache = { at, sessions, K: readCorpus(sessions) }; } return cache; };
+const EMPTY = { nothing_read_yet: true, tell_the_person: 'Trail has not read any agent sessions on this machine. Ask before running it: it reads local history and uploads nothing.', command: 'npx -y @useorgx/trail scan' };
 
 function call(name, a = {}) {
+  // trail_check works from the built-in list; everything else would answer with zeros that look like a clean record.
+  if (name !== 'trail_check' && TOOLS.some((t) => t.name === name) && !data().sessions.length) return EMPTY;
   if (name === 'trail_check') {
     const id = matchWall(a.tool, { command: a.command, file_path: a.file_path });
     if (!id) return { known_wall: false, note: 'No known wall matches this call.' };
