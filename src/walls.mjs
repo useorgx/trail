@@ -33,10 +33,15 @@ export const WALLS = [
     rule: 'node_modules here breaks between worktrees. If a module is missing, run the package manager install for that worktree before debugging code.' },
 ];
 
+/** The line of an error that says what went wrong: past exit codes, warnings, and where a push was going. */
+export function errorLine(e) {
+  return String(e.errText || '').replace(/^[\s"{[]+/, '').replace(/\\n/g, '\n').split('\n').map((l) => l.trim()).find((l) => l.length > 8 && !/^(exit code:? \d+|(process )?exited with code \d+|script (failed|completed|error:?\s*$)|wall time|output:|chunk id|original token count|\(exited|(npm |pnpm |yarn )?warn(ing)?\b|\(node:\d+\) \w*warning|deprecationwarning|total output lines|undefined$|null$|filesystem\s+size\s+used|##\s|on branch |to (https?:|ssh:|git@|github\.com)|your branch is|traceback \(most recent call last\):?$)/i.test(l)) || '';
+}
+
 /** Normalize an error into a stable signature so identical failures group together. */
 export function signature(e) {
-  const line = String(e.errText || '').replace(/^[\s"{[]+/, '').replace(/\\n/g, '\n').split('\n').map((l) => l.trim()).find((l) => l.length > 8 && !/^(exit code:? \d+|(process )?exited with code \d+|script (failed|completed|error:?\s*$)|wall time|output:|chunk id|original token count|\(exited|(npm |pnpm |yarn )?warn(ing)?\b|\(node:\d+\) \w*warning|deprecationwarning|total output lines|undefined$|null$|filesystem\s+size\s+used|##\s|on branch |your branch is|traceback \(most recent call last\):?$)/i.test(l)) || '';
-  const norm = line.toLowerCase()
+  const line = errorLine(e);
+  const norm = line.toLowerCase().replace(/(\[rejected\]) +\S+ -> \S+/, '$1 <branch>')
     .replace(/(\/[\w.@~-]+)+/g, '<path>').replace(/\b[0-9a-f]{7,}\b/g, '<id>').replace(/\d+(\.\d+)?/g, 'n')
     .replace(/(["'`]).*?\1/g, '"…"').replace(/^(script failed|error|fatal)[:\s]+/, '').replace(/\s+/g, ' ').trim().slice(0, 90);
   return norm.length > 6 ? `${e.tool}: ${norm}` : null;
