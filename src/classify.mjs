@@ -1,7 +1,8 @@
 // Tier 0: turn a normalized event stream into threads, with no model.
 // Everything here is deterministic and runs in microseconds per session.
 import os from 'node:os';
-import { WALLS, signature } from './walls.mjs';
+import { WALLS, signature, errorLine } from './walls.mjs';
+import { workedNext, sameCall } from './remedies.mjs';
 import { isCorrection } from './precedent.mjs';
 import { observedThreadArtifacts } from './orgx-outputs.mjs';
 
@@ -75,7 +76,7 @@ function classifyError(e) {
 export function threadify(s) {
   const T = []; let cur = null; let parent = null; let tools = 0; let deniedWall = false;
   const steers = { human: 0, cont: 0, hook: 0, schedule: 0 };
-  const recentErrs = []; const walls = new Map();
+  const recentErrs = []; const walls = new Map(); let stuck = []; // failures not yet got past, for what worked next
   const open = (origin, title, i) => { cur = { id: 'T' + (T.length + 1), origin, title, at: i, moves: [], backs: [], errs: 0, subj: new Map(), claim: [], notes: [], t0: s.ev[i]?.ts, t1: s.ev[i]?.ts }; T.push(cur); return cur; };
   const own = new Array(s.ev.length);
   for (let i = 0; i < s.ev.length; i++) {
@@ -113,10 +114,21 @@ export function threadify(s) {
       // A person saying no is a judgment, not a wall: it counts as a denial but never becomes a wall to route around.
       const named = e.rejected ? null : WALLS.find((w) => w.detect(e));
       const sig = e.rejected ? null : named ? named.id : e.slip ? null : signature(e);
-      if (sig) { const w = walls.get(sig) || { sig, named: !!named, tool: e.tool, n: 0, sample: errLine(e).slice(0, 200), target: e.target.slice(0, 120) }; w.n++; walls.set(sig, w); }
+      if (sig) { const w = walls.get(sig) || { sig, named: !!named, tool: e.tool, n: 0, sample: errLine(e).slice(0, 200), ...(named ? {} : { line: errorLine(e).slice(0, 200) }), target: e.target.slice(0, 120) }; w.n++; walls.set(sig, w); if (!named && !e.denied) stuck.push({ e, w, at: tools }); }
     } else if (recentErrs.length && e.lane === recentErrs.at(-1).lane && e.tool === recentErrs.at(-1).tool && e.target !== recentErrs.at(-1).target && i - s.ev.indexOf(recentErrs.at(-1)) < 5) {
       cur.backs.push({ i, why: firstSentence(errLine(recentErrs.at(-1)), 90), what: `retried as a different ${e.tool} call` }); recentErrs.length = 0;
     } else if (recentErrs.length && i - s.ev.indexOf(recentErrs.at(-1)) > 8) recentErrs.length = 0;
+    // What got past an unnamed failure: a different command for the same job, within a few calls and with no edit in
+    // between (after an edit, the edit may be what fixed it). The same command working later means nothing was learned.
+    if (!e.err && !e.pending && stuck.length) {
+      if (e.lane === 'change') stuck = [];
+      else stuck = stuck.filter((x) => {
+        if (tools - x.at > 6 || (x.e.tool === e.tool && sameCall(x.e.target, e.target))) return false;
+        const worked = workedNext(x.e, e); if (!worked) return true;
+        const seen = (x.w.worked ||= []); if (seen.length < 3 && !seen.some((y) => y.to === worked.to)) seen.push(worked);
+        return false;
+      });
+    }
     if (e.lane === 'ship') {
       const pr = (e.target + ' ' + (e.out || '')).match(/#(\d{2,6})|pull\/(\d+)/); const cm = e.target.match(/commit[^"']*-m\s+["']([^"'\n]{4,80})/);
       cur.claim.push(pr ? 'PR #' + (pr[1] || pr[2]) : cm ? `commit “${cm[1]}”` : e.tool === 'Artifact' ? 'published an artifact' : firstSentence(e.target, 40));
