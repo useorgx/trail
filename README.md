@@ -59,7 +59,7 @@ Each scan result now opens with a **ratchet line**: how many adopted rules held 
 
 ## One agent writes, the other reviews
 
-To use only this, without the rest of Trail, install the [cross-review plugin](plugins/cross-review/README.md): two lines inside Claude Code, or in Codex. With Trail:
+Let Claude Code write and Codex review, or the other way round, without copying anything between them:
 
 ```bash
 npm install -g @useorgx/trail

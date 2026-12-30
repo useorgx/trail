@@ -16,10 +16,10 @@ import { HOME, settingsPath } from './paths.mjs';
 import { redact } from './redact.mjs';
 
 const MARK = 'orgx trail pair';
-// The same code is also the standalone cross-review plugin (plugins/cross-review), whose hooks come with the plugin.
-const PLUGIN = process.env.CROSS_REVIEW_PLUGIN === '1';
-const NAME = PLUGIN ? 'cross-review' : 'trail pair';
-const DIR = PLUGIN ? process.env.CROSS_REVIEW_HOME || path.join(os.homedir(), '.cross-review') : path.join(HOME, 'pair');
+// OrgX's Claude Code and Codex plugins carry a copy of this file, paths.mjs and redact.mjs. There the hooks come with the plugin.
+const PLUGIN = process.env.ORGX_CROSS_REVIEW_PLUGIN === '1';
+const NAME = PLUGIN ? 'OrgX cross-review' : 'trail pair';
+const DIR = PLUGIN ? process.env.ORGX_CROSS_REVIEW_HOME || path.join(os.homedir(), '.orgx', 'cross-review') : path.join(HOME, 'pair');
 const CONFIG = path.join(DIR, 'config.json');
 const LOG = path.join(DIR, 'log.jsonl');
 const REVIEW_MS = Number(process.env.TRAIL_PAIR_TIMEOUT_MS) || 14 * 60_000;
@@ -337,7 +337,7 @@ export async function pairCommand(argv, binPath) {
     const next = PLUGIN
       ? p.writer === 'codex' ? '  If Codex has not asked you to trust these hooks yet, type /hooks and trust them. It skips them until you do.\n' : '  It starts with your next message.\n'
       : p.writer === 'codex' ? '  One step left: open Codex, type /hooks, and trust the two trail pair hooks. Codex skips them until you do.\n' : `  Start a new ${w} session here to use it.\n`;
-    console.log(`On for ${p.root}\n  ${w} writes. When it finishes, ${r}${p.model ? ` (${p.model})` : ' (its default model)'} reviews the change, read-only, and any problem goes straight back.\n  At most ${plural(p.rounds, 'review')} each time you ask for something. Each one uses your own ${r} plan or key.\n  ${r} is sent your requests, the change, and the files it reads.\n${signedIn(p.reviewer) ? '' : `  ${r} says nobody is signed in. Run \`${signIn[p.reviewer]}\` once, or reviews cannot run. (Ignore this if you use a key set in its settings.)\n`}${next}  Turn off: ${PLUGIN ? (p.writer === 'codex' ? '$cross-review:off' : '/cross-review:off') : 'trail pair off'}`);
+    console.log(`${PLUGIN ? 'Cross-review is on' : 'On'} for ${p.root}\n  ${w} writes. When it finishes, ${r}${p.model ? ` (${p.model})` : ' (its default model)'} reviews the change, read-only, and any problem goes straight back.\n  At most ${plural(p.rounds, 'review')} each time you ask for something. Each one uses your own ${r} plan or key.\n  ${r} is sent your requests, the change, and the files it reads.\n${signedIn(p.reviewer) ? '' : `  ${r} says nobody is signed in. Run \`${signIn[p.reviewer]}\` once, or reviews cannot run. (Ignore this if you use a key set in its settings.)\n`}${next}  Turn off: ${PLUGIN ? 'say "turn off cross-review"' : 'trail pair off'}`);
     return 0;
   }
   if (sub === 'off') { console.log(pairOff(binPath) ? 'Off for this repository.' : 'It was not on for this repository.'); return 0; }
@@ -350,7 +350,7 @@ export async function pairCommand(argv, binPath) {
   if (sub === 'status') {
     const s = pairStatus(); if (flag('json')) { console.log(JSON.stringify(s)); return 0; }
     const c = s.counts;
-    console.log(s.pair ? `${s.on ? 'On' : 'Set up, but the hooks are missing: run trail pair on again'}: ${PROGRAMS[s.pair.writer].label} writes, ${PROGRAMS[s.pair.reviewer].label}${s.pair.model ? ` (${s.pair.model})` : ''} reviews, at most ${plural(s.pair.rounds, 'review')} a request.` : `Off for this repository. Turn on: ${PLUGIN ? 'the cross-review "on" command' : 'trail pair on'}`);
+    console.log(s.pair ? `${s.on ? 'On' : 'Set up, but the hooks are missing: run trail pair on again'}: ${PROGRAMS[s.pair.writer].label} writes, ${PROGRAMS[s.pair.reviewer].label}${s.pair.model ? ` (${s.pair.model})` : ''} reviews, at most ${plural(s.pair.rounds, 'review')} a request.` : `Off for this repository. Turn on: ${PLUGIN ? 'say "turn on cross-review"' : 'trail pair on'}`);
     if (c.reviews || c.notRun) console.log(`  ${plural(c.reviews, 'review')} · ${c.clear} found nothing to fix · ${plural(c.sentBack, 'problem')} sent back · ${c.open} left to you${c.notRun ? ` · ${c.notRun} could not run (last reason: ${pairLog({ repo: repoOf(process.cwd())?.id }).filter((e) => e.why).at(-1)?.why})` : ''}`);
     return 0;
   }
