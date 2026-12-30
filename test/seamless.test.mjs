@@ -92,3 +92,9 @@ test('mcp: an unread machine says what to run, and a scan is picked up without r
     assert.equal((await call('trail_summary')).sessions, 48); assert.ok((await call('trail_walls')).length > 0);
   } finally { p.stdin.end(); p.kill(); }
 });
+
+test('receipt hooks installed through npx say they depend on a temporary folder', () => {
+  const m = machine(); const env = { ...m.env, ORGX_API_KEY: 'test-key', CLAUDE_CONFIG_DIR: path.join(m.home, '.claude') };
+  const r = run(['receipt-hook', 'install'], env, npxLink); assert.equal(r.status, 0, r.stderr); JSON.parse(r.stdout); assert.match(r.stderr, /npm install -g @useorgx\/trail && trail receipt-hook install/);
+  assert.equal(run(['receipt-hook', 'install'], env).stderr, '');
+});

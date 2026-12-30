@@ -16,7 +16,9 @@ if (process.argv[2] === 'receipt-hook') {
     if (process.argv[3] === 'reconcile') { const { reconcileCloudReceipts } = await import('../src/sync.mjs'); console.log(JSON.stringify(await reconcileCloudReceipts({ base: value('base'), workspace: value('workspace'), cursor: value('cursor'), ...(value('limit') ? { limit: Number(value('limit')) } : {}) }))); }
     else if (process.argv[3] === 'worker') { const worker = await receiptHookWorker(); if (worker) await new Promise((resolve) => worker.server.once('close', resolve)); }
     else if (process.argv[3] === 'run') { let input = ''; for await (const chunk of process.stdin) input += chunk; await runReceiptHook(input, { client, cloudRequired: process.argv.includes('--cloud-required') }); }
-    else if (['install', 'prepare'].includes(process.argv[3])) console.log(JSON.stringify(installReceiptHooks(fileURLToPath(import.meta.url), { base: value('base'), client, prepare: process.argv[3] === 'prepare', consent: value('consent'), workspace: value('workspace') })));
+    else if (['install', 'prepare'].includes(process.argv[3])) { console.log(JSON.stringify(installReceiptHooks(fileURLToPath(import.meta.url), { base: value('base'), client, prepare: process.argv[3] === 'prepare', consent: value('consent'), workspace: value('workspace') })));
+      // The hook runs this exact file later, and npx keeps it in a cache that npm may clear.
+      if (/[\\/]_npx[\\/]/.test(process.argv[1])) process.stderr.write('Installed, but npx keeps trail in a temporary folder, so uploads stop if npm clears it. To make it last: npm install -g @useorgx/trail && trail receipt-hook install\n'); }
     else if (process.argv[3] === 'uninstall') console.log(JSON.stringify(await uninstallReceiptHooks({ client })));
     else console.log(JSON.stringify(receiptHookStatus({ client })));
   } catch (error) { process.stderr.write(`trail receipt-hook: ${error.message}\n`); process.exitCode = 1; }
