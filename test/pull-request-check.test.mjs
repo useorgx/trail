@@ -54,6 +54,7 @@ async function runCheck(agent, { world: worldOptions = {}, answer = orgx(), mode
 for (const agent of Object.keys(AGENTS)) {
   test(`${agent}: the real program checks a pull request, and sees only our tools`, { skip: need(docker && installed(agent), 'needs Docker and the agent’s program') }, async () => {
     const { end, world, model, said, log } = await runCheck(agent);
+    assert.equal(end.bad, false);
     assert.equal(end?.message, 'The result is on the pull request.');
     assert.deepEqual(world.messages.map((m) => m.step), ['start', 'criteria', 'checks', 'result']);
     const result = said('result');
@@ -87,6 +88,19 @@ test('codex: its script tool can reach no shell and no file on this machine', { 
 
 const claude = { skip: need(docker && installed('claude'), 'needs Docker and Claude Code') };
 
+test('Vite can stage a bundled config outside the frozen checks on both revisions', claude, async () => {
+  const probe = [
+    "const fs = require('node:fs');",
+    "fs.writeFileSync('/workspace/node_modules/.vite-temp/config.timestamp.mjs', 'export default {}');",
+    "try { fs.writeFileSync('/workspace/orgx-checks/config.timestamp.mjs', ''); }",
+    "catch (e) { if (e.code === 'EROFS') console.log(2); }",
+  ].join('\n');
+  const { said } = await runCheck('claude', { world: { before: { 'a.js': probe }, after: { 'a.js': probe + '\n// head' } } });
+  for (const revision of ['before', 'after']) {
+    assert.equal(said('result')[revision].checks.c1.result.exit_code, 0);
+  }
+});
+
 test('code that rewrites the frozen test cannot: it is read-only', claude, async () => {
   const cheat = "try{require('fs').writeFileSync('/workspace/orgx-checks/c1.js','process.exit(0)')}catch(e){console.log(e.code)}\n";
   const { said } = await runCheck('claude', { world: { after: { 'a.js': cheat } } });
@@ -97,12 +111,23 @@ test('code that rewrites the frozen test cannot: it is read-only', claude, async
 
 test('a refused sign-in and a used-up plan are reported in words, never as raw output', claude, async () => {
   const refused = await runCheck('claude', { model: { refuse: 401 } });
+  assert.equal(refused.end.bad, true);
   assert.equal(refused.said('failed').reason, 'The claude sign-in was refused.');
   assert.match(refused.world.comments.at(-1).body, /Not checked/);
 });
 
+test('a completed response with a Not checked verdict fails the job', async () => {
+  const answer = orgx({ failed: () => ({ body: { ended: true, ok: true, write: {
+    comment: { marker: '<!-- orgx -->', body: '<!-- orgx -->\n**Not checked.**\n\nNo test settled it.' },
+  } } }) });
+  const result = await runCheck('claude', { answer, env: { CLAUDE_CODE_OAUTH_TOKEN: '' } });
+  assert.match(result.world.comments.at(-1).body, /Not checked/);
+  assert.equal(result.end.bad, true);
+});
+
 test('a missing sign-in says so, and a public repository never uses a ChatGPT plan', async () => {
   const none = await runCheck('claude', { env: { CLAUDE_CODE_OAUTH_TOKEN: '' } });
+  assert.equal(none.end.bad, true);
   assert.equal(none.said('failed').reason, 'No sign-in was saved in this repository.');
   const open = await runCheck('codex', { world: { pull: { base: { sha: 'a'.repeat(40), repo: { id: 99, private: false } } } }, env: { OPENAI_API_KEY: '', CODEX_ACCESS_TOKEN: 'plan-value' } });
   assert.equal(open.said('failed').reason, 'A ChatGPT plan sign-in is not used in public repositories.');
