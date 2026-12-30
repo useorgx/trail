@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.12.0
+
 - **Rules that say what to do.** A repeated failure without a named fix used to get one vague line ("stop and change approach"). The rule now names the cause when the error states it (18 kinds, such as a missing command, a missing script, a rejected push or a service that cannot be reached), and gives the command that worked instead when the same one got past the failure in at least two sessions. Nothing is guessed and nothing leaves the machine.
 - A command is written into a rule without paths, quoted text, addresses, ids or variables. A way round that skips a safeguard (`--force`, `--no-verify`, `sudo` and similar) is never offered, and neither is one that followed a file edit or a different passing test.
 - When the history holds no fix, `trail walls` says "no known fix yet", and `trail copy <id>` gives a prompt that has your agent find the cause and write the rule. Such a line is not saved with `--everywhere`.
