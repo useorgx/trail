@@ -4,6 +4,7 @@ import { Worker } from 'node:worker_threads';
 import fs from 'node:fs';
 import { discover, loadIndex, saveIndex, writeSession, ensure, hardenStore, P, VERSION } from './store.mjs';
 import { PRICE_DATE } from './cost.mjs';
+import { REMEDY_READ } from './remedies.mjs';
 
 const WORKER = new URL('./worker.mjs', import.meta.url);
 
@@ -18,7 +19,9 @@ export async function scan(o = {}) {
   // A new price table re-reads every transcript still on disk once, so all stored costs come from the same table.
   // (Sessions are costed when read; records whose transcripts are gone keep the estimate they were stored with.)
   const reprice = index.prices !== PRICE_DATE; index.prices = PRICE_DATE;
-  const todo = all.filter((f) => { const c = index.files[f.file]; return reprice || !c || c.size !== f.size || c.mtimeMs !== f.mtimeMs; });
+  // Same for what worked after a failure, which older versions did not keep. A limited read leaves it for a full one.
+  const relearn = index.remedies !== REMEDY_READ; if (!o.since && !o.client) index.remedies = REMEDY_READ;
+  const todo = all.filter((f) => { const c = index.files[f.file]; return reprice || relearn || !c || c.size !== f.size || c.mtimeMs !== f.mtimeMs; });
   todo.sort((a, b) => b.mtimeMs - a.mtimeMs); // newest first: the view fills with recent work immediately
   const bytes = todo.reduce((a, f) => a + f.size, 0);
   const st = { files: all.length, todo: todo.length, bytes, done: 0, doneBytes: 0, streamed: 0, failures: [], t0: Date.now() };

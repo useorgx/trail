@@ -4,13 +4,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { wallById } from './walls.mjs';
+import { remedyFor } from './remedies.mjs';
 import { loadAdoptions, saveAdoptions, HOME } from './store.mjs';
 
 export function ruleFor(wall) {
   const named = wallById(wall.sig);
   if (named) return named.rule;
   // No count in the rule: it is written into a file and would be out of date by the next session.
-  return `Known failure, seen in earlier sessions: \`${wall.sig.replace(/`/g, "'")}\`. If you hit it, stop and change approach instead of retrying the same call.`;
+  return (wall.remedy || remedyFor(wall.sig)).rule;
 }
 
 /** Candidate instruction files, most specific first. */

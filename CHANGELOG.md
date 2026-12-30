@@ -2,8 +2,12 @@
 
 ## Unreleased
 
-### Added
-
+- **Rules that say what to do.** A repeated failure without a named fix used to get one vague line ("stop and change approach"). The rule now names the cause when the error states it (18 kinds, such as a missing command, a missing script, a rejected push or a service that cannot be reached), and gives the command that worked instead when the same one got past the failure in at least two sessions. Nothing is guessed and nothing leaves the machine.
+- A command is written into a rule without paths, quoted text, addresses, ids or variables. A way round that skips a safeguard (`--force`, `--no-verify`, `sudo` and similar) is never offered, and neither is one that followed a file edit or a different passing test.
+- When the history holds no fix, `trail walls` says "no known fix yet", and `trail copy <id>` gives a prompt that has your agent find the cause and write the rule. Such a line is not saved with `--everywhere`.
+- `trail walls` shows the rule under each failure, and `--json` adds `action.basis`: `named`, `cause`, `worked` or `unknown`.
+- `trail unadopt <id> --everywhere` also removes earlier wordings of the same rule. To replace a vague rule in a file, run `trail adopt <id>` again.
+- The next full scan rereads the transcripts still on disk once. A failed `git push` is now grouped by its error, not by the address or branch it was going to.
 - `trail pair on`: Claude Code writes and Codex reviews, or the other way round with `--writer codex`. When the writer finishes, the reviewer reads the change against the person's own request, read-only, and its problems go straight back to the writer. At most 2 reviews a request (`--rounds`). A review that could not run is reported as not run, never as a pass. `trail pair review` runs one by hand, `trail pair status` counts them, `trail pair off` removes it.
 - `trail receipt --pr` has a line for those reviews when the branch has any.
 

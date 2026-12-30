@@ -5,15 +5,18 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import { ruleFor } from './adopt.mjs';
+import { remedyFor } from './remedies.mjs';
+import { wallById } from './walls.mjs';
 import { clientLabel } from './clients.mjs';
 
 export const wallId = (sig) => String(sig).toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 48).replace(/^-|-$/g, '');
 
 export function actionFor(wall) {
   const id = wallId(wall.sig); const rule = ruleFor(wall);
+  const basis = wallById(wall.sig) ? 'named' : (wall.remedy || remedyFor(wall.sig)).basis;
   return {
-    id, rule,
-    prompt: `Add this rule to this repo's AGENTS.md (create it if missing), in its own short section, then show me the diff:\n\n- ${rule}\n\nWhy: my agents hit "${wall.name}" in ${wall.sessions} earlier sessions (found by orgx trail).`,
+    id, rule, basis,
+    prompt: basis === 'unknown' ? `My coding agents hit this failure in ${wall.sessions} earlier sessions, and trail found no fix for it in the history:\n\n  ${wall.name}${wall.samples?.[0] ? `\n  Example: ${wall.samples[0]}` : ''}\n\nFind out why it happens in this repo without changing code. Then write one rule of one or two sentences that says the cause and what to do instead, add it to this repo's AGENTS.md (create it if missing), and show me the diff. If you cannot find the cause, say so and write nothing.` : `Add this rule to this repo's AGENTS.md (create it if missing), in its own short section, then show me the diff:\n\n- ${rule}\n\nWhy: my agents hit "${wall.name}" in ${wall.sessions} earlier sessions (found by orgx trail).`,
     command: `npx -y @useorgx/trail adopt ${id}`,
   };
 }

@@ -49,7 +49,7 @@ import { palette } from '../src/ui/term.mjs';
 import { creditsText } from '../src/credits.mjs';
 import { guardStatus, installGuard, uninstallGuard, preventedCount } from '../src/guard.mjs';
 import { printRunnableCommands, viaPackageRunner, NPX } from '../src/ui/invocation.mjs';
-import { saveEverywhere, sharedRule } from '../src/everywhere.mjs';
+import { saveEverywhere, sharedRule, worthSharing } from '../src/everywhere.mjs';
 import { fileURLToPath } from 'node:url';
 import fs from 'node:fs';
 
@@ -271,7 +271,7 @@ else if (cmd === 'walls' || cmd === 'adopt' || cmd === 'copy') {
     if (flag('json')) console.log(JSON.stringify(walls.map(({ _w, ...w }) => w), null, 1));
     else {
       const { PRICE_SOURCE } = await import('../src/cost.mjs');
-      for (const w of walls.slice(0, +(val('limit') || 15))) console.log(`${String(w.sessions).padStart(5)}  ${w.name}${w.detour_usd >= 0.01 ? `   ~$${w.detour_usd.toFixed(2)} in detours` : ''}\n       ${w.effect ? 'adopted · ' + w.effect.summary : 'trail copy ' + w.id + '   ·   trail adopt ' + w.id}`);
+      for (const w of walls.slice(0, +(val('limit') || 15))) console.log(`${String(w.sessions).padStart(5)}  ${w.name}${w.detour_usd >= 0.01 ? `   ~$${w.detour_usd.toFixed(2)} in detours` : ''}\n       ${w.action.basis === 'unknown' ? 'no known fix yet' : 'rule: ' + (w.action.rule.length > 150 ? w.action.rule.slice(0, 149).replace(/\s+\S*$/, '') + '…' : w.action.rule)}\n       ${w.effect ? 'adopted · ' + w.effect.summary : w.action.basis === 'unknown' ? 'trail copy ' + w.id + '   (a prompt that has your agent find the cause)' : 'trail copy ' + w.id + '   ·   trail adopt ' + w.id}`);
       console.log(`\n  sessions · wall · estimated cost of the recoveries it caused, at list prices (${PRICE_SOURCE})`);
       const ml = markedLine(K); if (ml) console.log(`  ${ml}`);
       console.log('  Not a real problem, or expected? trail mark <id> expected|wrong takes it out of the counts.');
@@ -279,6 +279,7 @@ else if (cmd === 'walls' || cmd === 'adopt' || cmd === 'copy') {
   } else {
     const w = find(argv[1]) || (cmd === 'adopt' ? await fromCatalog(argv[1]) : null);
     if (!w) { console.error(`No wall matches "${argv[1] || ''}". See: trail walls`); process.exitCode = 1; }
+    else if (flag('everywhere') && !worthSharing(w._w)) { console.log(`\n  Trail has no fix for “${w.name}” yet, so there is no rule worth keeping in every app.\n  Ask your agent to find the cause first: trail copy ${w.id}\n  Nothing sent.`); process.exitCode = 1; }
     else if (flag('everywhere')) {
       console.log(`\n  Keep this rule in your OrgX workspace:\n    + ${sharedRule(w._w)}\n  Only that sentence is sent. It joins the rules you wrote there, for the AI apps you connect to OrgX.\n  Remove it any time: trail unadopt ${w.id} --everywhere`);
       if (await yes('  Save it? [y/N] ')) { try { const r = await saveEverywhere(w._w, { base: val('base') }); console.log(`  Saved in ${r.workspace ? `“${r.workspace}”` : 'your OrgX workspace'}. AI apps you connect to OrgX can read it from their next session.`); } catch (e) { console.error(`  ${e.message}`); process.exitCode = 1; } }
@@ -287,9 +288,10 @@ else if (cmd === 'walls' || cmd === 'adopt' || cmd === 'copy') {
     else if (cmd === 'copy') { const as = val('as') || 'prompt'; const text = w.action[as] ?? w.action.prompt; console.log(copy(text) ? `Copied the ${as} for “${w.name}”.` : text); }
     else {
       const to = val('to') || targetsFor(w._w)[0]?.file; const pv = adoptPreview(w._w, to);
+      if (w.action.basis === 'unknown') console.log(`\n  Trail has no fix for this one yet. This line only marks the failure. For a rule that says what to do,\n  paste this into your agent instead: trail copy ${w.id}`);
       if (w.noBaseline) console.log(`\n  “${w.name}” has not been seen on this machine, so there is no local baseline yet.\n  You can adopt the fix now; trail can measure its effect only once it has read sessions from before and after (run \`trail\`).`);
       console.log(`\n  ${pv.replaces ? 'Replace the block in' : pv.exists ? 'Append to' : 'Create'} ${to}:\n${pv.block.trim().split('\n').map((l) => '    + ' + l).join('\n')}\n  ${pv.exists ? 'A copy of the current file is kept in ~/.orgx/trail/backup. ' : ''}Remove it any time: trail unadopt ${pv.id}   (other files: --to <path>)`);
-      if (await yes('  Write it? [y/N] ')) { const r = adopt(w._w, to); console.log(`  Wrote the fix for “${w.name}” into ${r.target}\n  Use other AI apps too? Keep the same rule in OrgX for all of them: trail adopt ${w.id} --everywhere`); } else console.log('  Nothing written.' + (process.stdin.isTTY ? '' : ' Pass --yes to write without asking.'));
+      if (await yes('  Write it? [y/N] ')) { const r = adopt(w._w, to); console.log(`  Wrote the fix for “${w.name}” into ${r.target}\n  ${worthSharing(w._w) ? `Use other AI apps too? Keep the same rule in OrgX for all of them: trail adopt ${w.id} --everywhere` : ''}`.trimEnd()); } else console.log('  Nothing written.' + (process.stdin.isTTY ? '' : ' Pass --yes to write without asking.'));
     }
   }
 }

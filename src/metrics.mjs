@@ -1,5 +1,6 @@
 // Corpus metrics: what the work looked like, what it cost, and how far to trust the labels.
 import { wallById } from './walls.mjs';
+import { remedyFor } from './remedies.mjs';
 import { costOf } from './cost.mjs';
 
 const week = (ts) => { const d = new Date(ts); if (isNaN(d)) return null; const day = (d.getUTCDay() + 6) % 7; d.setUTCDate(d.getUTCDate() - day); return d.toISOString().slice(0, 10); };
@@ -22,7 +23,7 @@ export function threadMetrics(t) {
 
 /** `muted`: wall signatures a person marked expected or wrong (src/marks.mjs). They leave the counts and are listed under `marked`. */
 export function corpus(sessions, adoptions = [], { muted = new Set() } = {}) {
-  const W = new Map(); const walls = new Map(); const seenWall = new Set();
+  const W = new Map(); const walls = new Map(); const evidence = new Map(); const seenWall = new Set();
   const tot = { sessions: 0, threads: 0, tools: 0, errs: 0, denied: 0, asks: 0, human: 0, cont: 0, hooks: 0, compactions: 0,
     outcome: 0, abandoned: 0, open: 0, unresolved: 0, surprise: 0, discovery: 0, recovered: 0, walled: 0, backs: 0, ships: 0,
     rediscoveryCalls: 0, wallCalls: 0, costUsd: 0, detourUsd: 0, pricedSessions: 0, noTokenSessions: 0, unpricedModels: {}, changed: 0, verified: 0, shippedUnchecked: 0, unverifiedDone: 0, contradiction: 0, ruleModelAgree: 0, ruleModelN: 0, lowConf: 0,
@@ -57,6 +58,7 @@ export function corpus(sessions, adoptions = [], { muted = new Set() } = {}) {
       a.sessions++; a.calls += x.n; a.last = s.start; a.weeks[wk] = (a.weeks[wk] || 0) + 1; a.clients[s.client] = (a.clients[s.client] || 0) + 1; a.projects[s.project] = (a.projects[s.project] || 0) + 1;
       if (a.samples.length < 3 && !a.samples.includes(x.sample)) a.samples.push(x.sample);
       a.list.push({ id: s.id, start: s.start, project: s.project, client: s.client, cwd: s.cwd, mode: s.mode, n: x.n });
+      if (!x.named) { const seen = evidence.get(x.sig) || []; seen.push({ sample: x.line || x.sample, target: x.target, worked: x.worked }); evidence.set(x.sig, seen); }
       a.detourUsd += detour / Math.max(1, (s.walls || []).length);
       walls.set(x.sig, a); if (muted.has(x.sig)) { a.muted = true; continue; } tot.wallCalls += x.n; w.wallCalls += x.n;
       if (seenWall.has(x.sig)) tot.rediscoveryCalls += x.n; else seenWall.add(x.sig);
@@ -70,6 +72,7 @@ export function corpus(sessions, adoptions = [], { muted = new Set() } = {}) {
     a.adopted = adoptionEffect(a, ad, sessions);
   }
   const wallList = [...walls.values()].filter((a) => a.named || a.sessions >= 3).sort((a, b) => b.sessions - a.sessions);
+  for (const a of wallList) if (!a.named) a.remedy = remedyFor(a.sig, evidence.get(a.sig));
   return { tot, weeks: [...W.values()].sort((a, b) => a.wk.localeCompare(b.wk)), walls: wallList.filter((a) => !a.muted), marked: wallList.filter((a) => a.muted), conf };
 }
 
