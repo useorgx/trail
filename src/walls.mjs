@@ -8,7 +8,7 @@ export const WALLS = [
   { id: 'orgx-context-unavailable', kind: 'environment', name: 'OrgX context could not be loaded', detect: (e) => e.err && !e.pending && isOrgxContextCall(e),
     rule: 'State that OrgX context was unavailable before making business recommendations. Distinguish setup or authentication errors from service failures. Use admitted local evidence, and do not invent the team, budget, or open work.' },
   { id: 'codex-sandbox', kind: 'agents', name: 'Codex’s sandbox refuses writes outside the workspace', detect: (e) => e.denied && e.client === 'codex',
-    rule: 'Codex runs in a sandbox that refuses writes outside the workspace root (other worktrees’ .git refs, ~/.codex, /tmp paths it did not create). Work inside the workspace, or ask the person to add the path to writable roots, instead of retrying variants.' },
+    rule: 'Codex’s sandbox refuses writes outside the workspace root (other worktrees’ .git refs, ~/.codex, /tmp paths it did not create). Work inside the workspace, or ask the person to add the path to writable roots, instead of retrying variants.' },
   { id: 'denied-home', kind: 'agents', name: 'Don’t-ask runs can’t read or write ~/.claude', detect: (e) => e.denied && /\.claude\//.test(e.target),
     rule: 'In scheduled / don’t-ask runs, files under ~/.claude are not readable or writable. Keep run state inside the repo (a gitignored file) or read your own earlier output instead.' },
   { id: 'denied-chain', kind: 'agents', name: 'Loops and chained shell commands get denied', detect: (e) => e.denied && e.tool === 'Bash' && /&&|\|\||;|\bfor\b|\bwhile\b/.test(e.target),

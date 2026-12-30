@@ -33,7 +33,7 @@ export const fixPage = (id) => `https://useorgx.com/trail/fixes/${id}`;
  * grouped from your own error text has no page), and how to remove it. It carries no counts or measured effects:
  * those change, and a file in a repository would keep saying the old number.
  */
-export const provenance = (id, sig, date) => `<!-- orgx-trail:${id} adopted ${date} · fix ${id}${wallById(sig) ? ` · ${fixPage(sig)}` : ''} · remove with: trail unadopt ${id} -->`;
+export const provenance = (id, sig, date) => `<!-- orgx-trail:${id} adopted ${date} · fix ${id}${wallById(sig) ? ` · ${fixPage(sig)}` : ''} · remove with: npx -y @useorgx/trail unadopt ${id} -->`;
 
 /** Exactly what adopt would write, so the CLI can show it before touching the file. */
 export function adoptPreview(wall, target, rule = ruleFor(wall)) {

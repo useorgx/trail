@@ -20,7 +20,7 @@ npx -y @useorgx/trail --demo
 
 Use `1`–`5` to switch views and `q` to exit. The demo reads no local session history and removes its temporary data when you exit.
 
-To analyze your own history, run `npx -y @useorgx/trail`. It reads the supported clients' local history and opens the terminal explorer; no model is needed. Uploads and paid analysis are separate, explicit actions.
+To analyze your own history, run `npx -y @useorgx/trail`. npx installs nothing, so wherever this page says `trail <command>`, type `npx -y @useorgx/trail <command>`, or run `npm install -g @useorgx/trail` once. It reads the supported clients' local history and opens the terminal explorer; no model is needed. Uploads and paid analysis are separate, explicit actions.
 
 ## Share it
 
@@ -152,6 +152,7 @@ Local scanning, the demo, browser UI, and MCP require no account or paid model. 
 | `trail walls` | find a wall: a failure your agents keep hitting in separate sessions. Each wall includes a fix (`--json` for agents). |
 | `trail copy <id>` | copy a selected fix as a prompt, rule, or command |
 | `trail adopt <id>` | write a selected fix into AGENTS.md / CLAUDE.md as a marked block (`trail unadopt <id>` removes it). The block's first line names the fix, its public page for a named fix, and the removal command. It carries no counts, because a number written into a file goes out of date |
+| `trail adopt <id> --everywhere` | keep the rule in your OrgX workspace instead of a file, for the AI apps you connect to OrgX. Shows the sentence, asks, and sends only that. `trail unadopt <id> --everywhere` takes it out. Needs `trail connect` |
 | `trail mark <id> <verdict>` | your verdict on a wall or finding: `real`, `expected`, `wrong` or `missing-context`; local only (`--list`, `--clear`) |
 | `trail receipt --pr` | a collapsible block for a pull request description: checks attempted and passed, walls avoided and hit; counts and named-wall names only (`--copy`, `--json`) |
 | `trail efficiency` | estimated spend with its coverage, the share lost to recoveries and repeated failures, top walls by cost (`--spend <usd>`, `--json`) |
@@ -262,7 +263,7 @@ Trail is built on other people's ideas. None of them endorse it; this is what we
 `trail privacy` shows what trail keeps, where, who can read it, and what each command sends, counted from the files.
 Secrets are removed before anything is stored or sent, using gitleaks' 221 provider rules (plus OrgX and OpenRouter keys);
 trail's folder is readable by you only. Uploads are explicit: `trail sync` sends counts, move strings, PR numbers and observed OrgX artifact UUID references
-(`--with-titles` adds titles); `sync --receipts`, `watch --receipts`, and opt-in receipt hooks can send asks, summaries,
+(`--with-titles` adds titles); `trail adopt <id> --everywhere` sends one rule, the sentence it shows you first; `sync --receipts`, `watch --receipts`, and opt-in receipt hooks can send asks, summaries,
 and evidence excerpts. `trail deepen` sends analysis text after a quote you confirm. Review the command table before
 enabling these flows. For names, emails, phones and addresses too,
 `trail privacy --pii on` masks outgoing text locally with [OpenAI Privacy Filter](https://github.com/openai/privacy-filter).

@@ -336,8 +336,10 @@ export async function pairCommand(argv, binPath) {
     const w = PROGRAMS[p.writer].label, r = PROGRAMS[p.reviewer].label;
     const next = PLUGIN
       ? p.writer === 'codex' ? '  If Codex has not asked you to trust these hooks yet, type /hooks and trust them. It skips them until you do.\n' : '  It starts with your next message.\n'
-      : p.writer === 'codex' ? '  One step left: open Codex, type /hooks, and trust the two trail pair hooks. Codex skips them until you do.\n' : `  Start a new ${w} session here to use it.\n`;
+      : p.writer === 'codex' ? '  One step left: open Codex, type /hooks, and trust the two new hooks. Codex skips them until you do.\n' : `  Start a new ${w} session here to use it.\n`;
     console.log(`${PLUGIN ? 'Cross-review is on' : 'On'} for ${p.root}\n  ${w} writes. When it finishes, ${r}${p.model ? ` (${p.model})` : ' (its default model)'} reviews the change, read-only, and any problem goes straight back.\n  At most ${plural(p.rounds, 'review')} each time you ask for something. Each one uses your own ${r} plan or key.\n  ${r} is sent your requests, the change, and the files it reads.\n${signedIn(p.reviewer) ? '' : `  ${r} says nobody is signed in. Run \`${signIn[p.reviewer]}\` once, or reviews cannot run. (Ignore this if you use a key set in its settings.)\n`}${next}  Turn off: ${PLUGIN ? 'say "turn off cross-review"' : 'trail pair off'}`);
+    // The hook runs this exact file later, and npx keeps it in a cache that npm may clear.
+    if (!PLUGIN && /[\\/]_npx[\\/]/.test(binPath || '')) console.log('  npx keeps trail in a temporary folder, so reviews stop if npm clears it. To make it last: npm install -g @useorgx/trail, then turn this on again.');
     return 0;
   }
   if (sub === 'off') { console.log(pairOff(binPath) ? 'Off for this repository.' : 'It was not on for this repository.'); return 0; }
