@@ -103,6 +103,15 @@ test('a refused sign-in and a used-up plan are reported in words, never as raw o
   assert.match(refused.world.comments.at(-1).body, /Not checked/);
 });
 
+test('a completed response with a Not checked verdict fails the job', async () => {
+  const answer = orgx({ failed: () => ({ body: { ended: true, ok: true, write: {
+    comment: { marker: '<!-- orgx -->', body: '<!-- orgx -->\n**Not checked.**\n\nNo test settled it.' },
+  } } }) });
+  const result = await runCheck('claude', { answer, env: { CLAUDE_CODE_OAUTH_TOKEN: '' } });
+  assert.match(result.world.comments.at(-1).body, /Not checked/);
+  assert.equal(result.end.bad, true);
+});
+
 test('a missing sign-in says so, and a public repository never uses a ChatGPT plan', async () => {
   const none = await runCheck('claude', { env: { CLAUDE_CODE_OAUTH_TOKEN: '' } });
   assert.equal(none.end.bad, true);

@@ -195,7 +195,10 @@ export async function check(env, { log = console.log, image = buildImage, gitSer
     const reply = await tell({ run_id, ...message });
     if (reply.ended) {
       await post(gh, number, reply.write);
-      throw new Ended(reply.ok ? 'The result is on the pull request.' : 'This pull request could not be checked. The reason is on it.', !reply.ok);
+      // A completed result can still report that no check settled the question.
+      const headline = reply.write?.comment?.body?.replace(/^\s*<!--.*?-->\s*/, "").trimStart();
+      const checked = reply.ok && !/^\*\*Not checked\.\*\*/i.test(headline ?? '');
+      throw new Ended(checked ? 'The result is on the pull request.' : 'This pull request could not be checked. The reason is on it.', !checked);
     }
     return reply;
   };
