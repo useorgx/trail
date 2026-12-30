@@ -195,7 +195,7 @@ export async function check(env, { log = console.log, image = buildImage, gitSer
     const reply = await tell({ run_id, ...message });
     if (reply.ended) {
       await post(gh, number, reply.write);
-      throw new Ended(reply.ok ? 'The result is on the pull request.' : 'This pull request could not be checked. The reason is on it.');
+      throw new Ended(reply.ok ? 'The result is on the pull request.' : 'This pull request could not be checked. The reason is on it.', !reply.ok);
     }
     return reply;
   };
