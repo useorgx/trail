@@ -12,12 +12,14 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { HOME } from './store.mjs';
-import { settingsPath } from './guard.mjs';
+import { HOME, settingsPath } from './paths.mjs';
 import { redact } from './redact.mjs';
 
 const MARK = 'orgx trail pair';
-const DIR = path.join(HOME, 'pair');
+// The same code is also the standalone cross-review plugin (plugins/cross-review), whose hooks come with the plugin.
+const PLUGIN = process.env.CROSS_REVIEW_PLUGIN === '1';
+const NAME = PLUGIN ? 'cross-review' : 'trail pair';
+const DIR = PLUGIN ? process.env.CROSS_REVIEW_HOME || path.join(os.homedir(), '.cross-review') : path.join(HOME, 'pair');
 const CONFIG = path.join(DIR, 'config.json');
 const LOG = path.join(DIR, 'log.jsonl');
 const REVIEW_MS = Number(process.env.TRAIL_PAIR_TIMEOUT_MS) || 14 * 60_000;
@@ -32,6 +34,20 @@ export const PROGRAMS = {
   claude: { label: 'Claude Code', install: 'npm install -g @anthropic-ai/claude-code' },
   codex: { label: 'Codex', install: 'npm install -g @openai/codex' },
 };
+/** The program by name, or where its installers and desktop apps put it: an app opened from the Dock may not have the shell's PATH. */
+export function programPath(name) {
+  const home = os.homedir(); const dirs = (process.env.PATH || '').split(path.delimiter).filter(Boolean);
+  const more = [path.join(home, '.local/bin'), path.join(home, `.${name}/local`), '/opt/homebrew/bin', '/usr/local/bin', path.join(home, '.npm-global/bin'),
+    ...(name === 'codex' ? ['/Applications', path.join(home, 'Applications')].flatMap((d) => ['ChatGPT.app', 'Codex.app'].map((a) => path.join(d, a, 'Contents/Resources'))) : [])];
+  for (const d of [...dirs, ...more]) { const p = path.join(d, name); try { fs.accessSync(p, fs.constants.X_OK); if (fs.statSync(p).isFile()) return p; } catch {} }
+  return name;
+}
+/** False only when the program itself says nobody is signed in. A sign-in kept in its settings (another provider's key) cannot be seen here. */
+export function signedIn(name) {
+  const r = spawnSync(programPath(name), name === 'claude' ? ['auth', 'status'] : ['login', 'status'], { encoding: 'utf8', timeout: 30_000 });
+  return !/not logged in|"loggedIn":\s*false/i.test(`${r.stdout}${r.stderr}`);
+}
+const signIn = { claude: 'claude auth login', codex: 'codex login' };
 export const otherProgram = (name) => (name === 'claude' ? 'codex' : 'claude');
 
 const readJson = (file, fallback) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { if (e.code === 'ENOENT') return fallback; throw new Error(`Could not read ${file}: ${e.message}`); } };
@@ -143,7 +159,7 @@ export async function runReview({ reviewer, model, effort, root, prompt }) {
     const env = { ...process.env, TRAIL_PAIR_REVIEW: '1' };
     for (const k of ['CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_SESSION_ID']) delete env[k]; // the reviewer is its own session, not a child of the writer's
     const r = await new Promise((resolve) => {
-      const child = spawn(reviewer, run.args, { cwd: root, env, stdio: ['pipe', 'pipe', 'pipe'], detached: true });
+      const child = spawn(programPath(reviewer), run.args, { cwd: root, env, stdio: ['pipe', 'pipe', 'pipe'], detached: true });
       let out = '', err = '', late = false; child.stdout.setEncoding('utf8'); child.stderr.setEncoding('utf8');
       const kill = () => { try { process.kill(-child.pid, 'SIGKILL'); } catch {} };
       const timer = setTimeout(() => { late = true; kill(); }, REVIEW_MS);
@@ -206,26 +222,26 @@ export async function runPairHook(text, { client, review = runReview } = {}) {
   if (!result.ok) {
     record({ ...entry, result: 'not_run', why: result.why });
     save({ ...state, round: 0 });
-    return { systemMessage: `trail pair: NOT reviewed. ${result.why}. It will be included in the next review.` };
+    return { systemMessage: `${NAME}: NOT reviewed. ${result.why}. It will be included in the next review.` };
   }
   const must = result.findings.filter((f) => f.severity === 'must_fix'); const notes = result.findings.length - must.length;
   const by = `${label}${entry.model ? ` (${entry.model})` : ''}`;
   if (!must.length) {
     record({ ...entry, result: 'clear', found: 0 });
     save({ ...state, settled: true, open: [] });
-    return { systemMessage: `trail pair: ${by} reviewed the change and found nothing to fix${round > 1 ? `, after ${plural(round, 'review')}` : ''}.${notes ? `\nWorth a look:\n${listFindings(result.findings)}` : ''}` };
+    return { systemMessage: `${NAME}: ${by} reviewed the change and found nothing to fix${round > 1 ? `, after ${plural(round, 'review')}` : ''}.${notes ? `\nWorth a look:\n${listFindings(result.findings)}` : ''}` };
   }
   if (round >= rounds) {
     record({ ...entry, result: 'open', found: must.length });
     save({ ...state, settled: true, open: [] });
-    return { systemMessage: `trail pair: stopped after ${plural(round, 'review')}. ${by} still sees ${plural(must.length, 'problem')}, yours to settle:\n${listFindings(must)}` };
+    return { systemMessage: `${NAME}: stopped after ${plural(round, 'review')}. ${by} still sees ${plural(must.length, 'problem')}, yours to settle:\n${listFindings(must)}` };
   }
   record({ ...entry, result: 'sent_back', found: must.length });
   save({ ...state, round, open: must });
   return {
     decision: 'block',
     reason: `${by} reviewed this change against what the person asked and reported ${plural(must.length, 'problem')} (review ${round} of at most ${rounds}):\n\n${listFindings(must)}\n\nCheck each one against the code first. Fix the ones that are real and run the tests that cover them. If one is wrong, leave the code alone and say why, with what you checked: the reviewer reads your answer. Do not widen the change.`,
-    systemMessage: `trail pair: ${by} sent back ${plural(must.length, 'problem')}.`,
+    systemMessage: `${NAME}: ${by} sent back ${plural(must.length, 'problem')}.`,
   };
 }
 
@@ -246,10 +262,10 @@ function writeHooks(client, binPath) {
   fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(settings, null, 2) + '\n');
   return file;
 }
-export const installed = (name) => spawnSync(name, ['--version'], { stdio: 'ignore', timeout: 30_000 }).status === 0;
+export const installed = (name) => spawnSync(programPath(name), ['--version'], { stdio: 'ignore', timeout: 30_000 }).status === 0;
 
 export function pairOn(binPath, { cwd = process.cwd(), writer = 'claude', model, effort, rounds = DEFAULT_ROUNDS } = {}) {
-  if (process.platform === 'win32') throw new Error('trail pair works on macOS and Linux for now.');
+  if (process.platform === 'win32') throw new Error('This works on macOS and Linux for now.');
   if (!PROGRAMS[writer]) throw new Error('--writer is claude or codex.');
   if (!Number.isInteger(rounds) || rounds < 1 || rounds > MAX_ROUNDS) throw new Error(`--rounds is a whole number from 1 to ${MAX_ROUNDS}.`);
   const repo = repoOf(cwd); if (!repo) throw new Error('Run this inside a git repository.');
@@ -257,7 +273,7 @@ export function pairOn(binPath, { cwd = process.cwd(), writer = 'claude', model,
   if (!installed(reviewer)) throw new Error(`${PROGRAMS[reviewer].label} is not installed. Install it with \`${PROGRAMS[reviewer].install}\`, sign in once, and run this again.`);
   const config = readJson(CONFIG, {}); const before = config.repos?.[repo.id]?.writer; (config.repos ||= {})[repo.id] = { writer, reviewer, rounds, ...(model ? { model } : {}), ...(effort ? { effort } : {}) };
   writePrivate(CONFIG, JSON.stringify(config, null, 1));
-  syncHooks(config, binPath, [writer, before]);
+  if (!PLUGIN) syncHooks(config, binPath, [writer, before]);
   return { ...config.repos[repo.id], root: repo.root, hooks: hooksFile(writer) };
 }
 /** A program carries the hooks only while some repository uses it as the writer. */
@@ -267,7 +283,7 @@ function syncHooks(config, binPath, clients) {
 export function pairOff(binPath, { cwd = process.cwd() } = {}) {
   const repo = repoOf(cwd); const config = readJson(CONFIG, {}); if (!repo || !config.repos?.[repo.id]) return false;
   const { writer } = config.repos[repo.id]; delete config.repos[repo.id];
-  writePrivate(CONFIG, JSON.stringify(config, null, 1)); syncHooks(config, binPath, [writer]);
+  writePrivate(CONFIG, JSON.stringify(config, null, 1)); if (!PLUGIN) syncHooks(config, binPath, [writer]);
   return true;
 }
 export function pairLog({ repo, branch, since } = {}) {
@@ -286,7 +302,7 @@ export function pairCounts(log) {
 }
 export function pairStatus({ cwd = process.cwd() } = {}) {
   const repo = repoOf(cwd); const pair = repo ? readJson(CONFIG, {}).repos?.[repo.id] || null : null;
-  const hooks = pair ? Object.keys(HOOK_SECONDS).every((e) => readJson(hooksFile(pair.writer), {}).hooks?.[e]?.some((m) => m.hooks?.some((h) => h?.statusMessage === MARK))) : false;
+  const hooks = pair ? PLUGIN || Object.keys(HOOK_SECONDS).every((e) => readJson(hooksFile(pair.writer), {}).hooks?.[e]?.some((m) => m.hooks?.some((h) => h?.statusMessage === MARK))) : false;
   const log = repo ? pairLog({ repo: repo.id }) : [];
   return { on: !!pair && hooks, pair, hooks, counts: pairCounts(log), last: log.at(-1) || null };
 }
@@ -312,13 +328,16 @@ export async function pairCommand(argv, binPath) {
     let text = ''; for await (const c of process.stdin) text += c;
     // Whatever goes wrong here, the writer goes on and the person is told.
     try { const out = await runPairHook(text, { client: val('client') }); if (out) process.stdout.write(JSON.stringify(out)); }
-    catch (e) { process.stdout.write(JSON.stringify({ systemMessage: `trail pair: NOT reviewed. ${redact(String(e.message)).split('\n')[0]}` })); }
+    catch (e) { process.stdout.write(JSON.stringify({ systemMessage: `${NAME}: NOT reviewed. ${redact(String(e.message)).split('\n')[0]}` })); }
     return 0;
   }
   if (sub === 'on') {
-    const p = pairOn(binPath, { writer: val('writer'), model: val('model'), effort: val('effort'), rounds: val('rounds') === undefined ? undefined : Number(val('rounds')) });
+    const p = pairOn(binPath, { writer: val('writer') || undefined, model: val('model'), effort: val('effort'), rounds: val('rounds') === undefined ? undefined : Number(val('rounds')) });
     const w = PROGRAMS[p.writer].label, r = PROGRAMS[p.reviewer].label;
-    console.log(`On for ${p.root}\n  ${w} writes. When it finishes, ${r}${p.model ? ` (${p.model})` : ' (its default model)'} reviews the change, read-only, and any problem goes straight back.\n  At most ${plural(p.rounds, 'review')} each time you ask for something. Each one uses your own ${r} plan or key.\n  ${r} is sent your requests, the change, and the files it reads.\n${p.writer === 'codex' ? '  One step left: open Codex, type /hooks, and trust the two trail pair hooks. Codex skips them until you do.\n' : `  Start a new ${w} session here to use it.\n`}  Turn off: trail pair off`);
+    const next = PLUGIN
+      ? p.writer === 'codex' ? '  If Codex has not asked you to trust these hooks yet, type /hooks and trust them. It skips them until you do.\n' : '  It starts with your next message.\n'
+      : p.writer === 'codex' ? '  One step left: open Codex, type /hooks, and trust the two trail pair hooks. Codex skips them until you do.\n' : `  Start a new ${w} session here to use it.\n`;
+    console.log(`On for ${p.root}\n  ${w} writes. When it finishes, ${r}${p.model ? ` (${p.model})` : ' (its default model)'} reviews the change, read-only, and any problem goes straight back.\n  At most ${plural(p.rounds, 'review')} each time you ask for something. Each one uses your own ${r} plan or key.\n  ${r} is sent your requests, the change, and the files it reads.\n${signedIn(p.reviewer) ? '' : `  ${r} says nobody is signed in. Run \`${signIn[p.reviewer]}\` once, or reviews cannot run. (Ignore this if you use a key set in its settings.)\n`}${next}  Turn off: ${PLUGIN ? (p.writer === 'codex' ? '$cross-review:off' : '/cross-review:off') : 'trail pair off'}`);
     return 0;
   }
   if (sub === 'off') { console.log(pairOff(binPath) ? 'Off for this repository.' : 'It was not on for this repository.'); return 0; }
@@ -331,9 +350,9 @@ export async function pairCommand(argv, binPath) {
   if (sub === 'status') {
     const s = pairStatus(); if (flag('json')) { console.log(JSON.stringify(s)); return 0; }
     const c = s.counts;
-    console.log(s.pair ? `${s.on ? 'On' : 'Set up, but the hooks are missing: run trail pair on again'}: ${PROGRAMS[s.pair.writer].label} writes, ${PROGRAMS[s.pair.reviewer].label}${s.pair.model ? ` (${s.pair.model})` : ''} reviews, at most ${plural(s.pair.rounds, 'review')} a request.` : 'Off for this repository. Turn on: trail pair on');
+    console.log(s.pair ? `${s.on ? 'On' : 'Set up, but the hooks are missing: run trail pair on again'}: ${PROGRAMS[s.pair.writer].label} writes, ${PROGRAMS[s.pair.reviewer].label}${s.pair.model ? ` (${s.pair.model})` : ''} reviews, at most ${plural(s.pair.rounds, 'review')} a request.` : `Off for this repository. Turn on: ${PLUGIN ? 'the cross-review "on" command' : 'trail pair on'}`);
     if (c.reviews || c.notRun) console.log(`  ${plural(c.reviews, 'review')} · ${c.clear} found nothing to fix · ${plural(c.sentBack, 'problem')} sent back · ${c.open} left to you${c.notRun ? ` · ${c.notRun} could not run (last reason: ${pairLog({ repo: repoOf(process.cwd())?.id }).filter((e) => e.why).at(-1)?.why})` : ''}`);
     return 0;
   }
-  throw new Error('Use: trail pair on | off | status | review');
+  throw new Error(`Use: ${NAME} on | off | status | review`);
 }

@@ -1,0 +1,16 @@
+{
+  "name": "useorgx",
+  "owner": {
+    "name": "OrgX"
+  },
+  "metadata": {
+    "description": "When Claude Code or Codex finishes a change, the other one reviews it and sends problems straight back. No copy-pasting."
+  },
+  "plugins": [
+    {
+      "name": "cross-review",
+      "source": "./plugins/cross-review",
+      "description": "When Claude Code or Codex finishes a change, the other one reviews it and sends problems straight back. No copy-pasting."
+    }
+  ]
+}

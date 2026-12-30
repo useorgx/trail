@@ -59,7 +59,7 @@ Each scan result now opens with a **ratchet line**: how many adopted rules held 
 
 ## One agent writes, the other reviews
 
-Let Claude Code write and Codex review, or the other way round, without copying anything between them:
+To use only this, without the rest of Trail, install the [cross-review plugin](plugins/cross-review/README.md): two lines inside Claude Code, or in Codex. With Trail:
 
 ```bash
 npm install -g @useorgx/trail
@@ -77,7 +77,7 @@ When the writer says it is finished, the other program gets your own words and e
 
 `trail pair review` runs one review by hand for work from any agent: `--base main` compares with a branch, `--ask "..."` says what was wanted, `--reviewer claude` swaps the reviewer. It exits 1 when there is something to fix. `trail pair` shows the counts, and `trail receipt --pr` adds them to your pull request.
 
-It works on macOS and Linux. Two sessions editing the same checkout see each other's changes, so give each its own worktree. If you only need Claude Code to call Codex, OpenAI's own [Codex plugin for Claude Code](https://github.com/openai/codex-plugin-cc) does that too.
+It works on macOS and Linux. Two sessions editing the same checkout see each other's changes, so give each its own worktree. If you only need Claude Code to call Codex, OpenAI's own [Codex plugin for Claude Code](https://github.com/openai/codex-plugin-cc) does that too, and Sendbird's [plugin for Codex](https://github.com/sendbird/cc-plugin-codex) does the reverse.
 
 ## Example: find a repeated failure
 
