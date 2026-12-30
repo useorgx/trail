@@ -53,7 +53,7 @@ export async function lastSession({ client, tries = 8 } = {}) {
     const r = threadify(s); const st = steps(s); const goals = buildGoals(s, r, st, { sessionId: 'last', readJev: () => null });
     const asks = s.ev.filter((e) => e.k === 'ask' && e.who !== 'hook'); const tools = s.ev.filter((e) => e.k === 'tool');
     const lastGoal = goals[goals.length - 1]; const repeat = firstRepeat(s.ev);
-    const fix = repeat?.wall && wallById(repeat.wall.id) ? { id: repeat.wall.id, command: `trail adopt ${repeat.wall.id}`, page: `https://useorgx.com/trail/fixes/${repeat.wall.id}` } : null;
+    const fix = repeat?.wall && wallById(repeat.wall.id) ? { id: repeat.wall.id, command: `npx -y @useorgx/trail adopt ${repeat.wall.id}`, page: `https://useorgx.com/trail/fixes/${repeat.wall.id}` } : null;
     return {
       session: { client: f.client, label: clientLabel(f.client), project: (s.cwd || '').split('/').filter(Boolean).pop() || null, start: s.start || null, end: s.end || null, steps: s.ev.length, tool_calls: tools.length, failed_calls: tools.filter((e) => e.err).length, pieces_of_work: goals.length, live: Date.now() - f.mtimeMs < 120000 },
       what: asks.length ? firstSentence(asks[0].text, 100) : r.threads[0]?.title || 'Untitled work',

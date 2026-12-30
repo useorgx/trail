@@ -60,7 +60,7 @@ test('trail last reads only the newest session, offers the named fix, and exits 
   writeClaude(m.home, 'older', looping(), old);
   const r = clean(cli(['last', '--plain'], m.env));
   assert.match(r.stdout, /Claude Code/); assert.match(r.stdout, /fix the flaky checkout test/); assert.match(r.stdout, /step 5 of 5: hit “Loops and chained shell commands get denied” again \(first at step 3\)/); assert.match(r.stdout, /trail adopt denied-chain/);
-  const j = JSON.parse(cli(['last', '--json'], m.env).stdout); assert.equal(j.repeat.step, 5); assert.equal(j.repeat.fix.command, 'trail adopt denied-chain'); assert.equal(j.session.tool_calls, 4);
+  const j = JSON.parse(cli(['last', '--json'], m.env).stdout); assert.equal(j.repeat.step, 5); assert.equal(j.repeat.fix.command, 'npx -y @useorgx/trail adopt denied-chain'); assert.equal(j.session.tool_calls, 4);
   writeClaude(m.home, 'newer', [ask('summarize the release notes'), call('n1', 'Read', { file_path: '/work/app/NOTES.md' }), result('n1', 'ok')]);
   const latest = clean(cli(['last', '--plain'], m.env));
   assert.match(latest.stdout, /summarize the release notes/); assert.match(latest.stdout, /no repeated failure in the last session/); assert.doesNotMatch(latest.stdout, /trail adopt/);
@@ -118,11 +118,11 @@ test('trail receipt --pr runs in a repository; `receipt` alone points at both co
 test('adopted blocks name the fix, its public page and how to remove it, with no counts; unadopt removes old and new blocks', async () => {
   const { adoptPreview, provenance } = await import('../src/adopt.mjs');
   const named = adoptPreview({ sig: 'denied-chain', sessions: 412 }, path.join(tmp, 'none.md')).block; const head = named.trim().split('\n')[0];
-  assert.match(head, /^<!-- orgx-trail:denied-chain adopted \d{4}-\d{2}-\d{2} · fix denied-chain · https:\/\/useorgx\.com\/trail\/fixes\/denied-chain · remove with: trail unadopt denied-chain -->$/);
+  assert.match(head, /^<!-- orgx-trail:denied-chain adopted \d{4}-\d{2}-\d{2} · fix denied-chain · https:\/\/useorgx\.com\/trail\/fixes\/denied-chain · remove with: npx -y @useorgx\/trail unadopt denied-chain -->$/);
   assert.equal(named.trim().split('\n').length, 3, 'one provenance line, the rule, the closing marker');
   assert.doesNotMatch(named.replace(/adopted \d{4}-\d{2}-\d{2}/, ''), /\d/, 'no counts or measured effects in the file');
   const own = adoptPreview({ sig: 'Bash: error: cannot lock ref "…"', sessions: 7 }, path.join(tmp, 'none.md')).block;
-  assert.doesNotMatch(own, /useorgx\.com|\b7\b|seen in 7/, 'a wall grouped from local error text has no public page and no count'); assert.match(own, /remove with: trail unadopt bash-error-cannot-lock-ref/);
+  assert.doesNotMatch(own, /useorgx\.com|\b7\b|seen in 7/, 'a wall grouped from local error text has no public page and no count'); assert.match(own, /remove with: npx -y @useorgx\/trail unadopt bash-error-cannot-lock-ref/);
   assert.ok(provenance('port', 'port', '2026-12-02').includes('https://useorgx.com/trail/fixes/port'));
   const m = machine(); const target = path.join(m.home, 'AGENTS.md'); const keep = '# Team rules\n\n- Keep commits small.\n';
   // A block written by 0.9 (counts in the marker), with its ledger entry.
@@ -132,7 +132,7 @@ test('adopted blocks name the fix, its public page and how to remove it, with no
   assert.match(cli(['unadopt', 'port'], m.env).stdout, /Removed 1 block/); assert.equal(fs.readFileSync(target, 'utf8').trim(), keep.trim());
   // A block written by this version.
   assert.equal(cli(['adopt', 'denied-chain', '--to', target, '--yes'], m.env).status, 0);
-  assert.match(fs.readFileSync(target, 'utf8'), /fix denied-chain · https:\/\/useorgx\.com\/trail\/fixes\/denied-chain · remove with: trail unadopt denied-chain -->\n- In don’t-ask mode, shell loops/);
+  assert.match(fs.readFileSync(target, 'utf8'), /fix denied-chain · https:\/\/useorgx\.com\/trail\/fixes\/denied-chain · remove with: npx -y @useorgx\/trail unadopt denied-chain -->\n- In don’t-ask mode, shell loops/);
   assert.match(cli(['unadopt', 'denied-chain'], m.env).stdout, /Removed 1 block/); assert.equal(fs.readFileSync(target, 'utf8').trim(), keep.trim());
   // A block with no local record (committed by a teammate, or the ledger is gone): found by its marker.
   fs.writeFileSync(target, keep + oldBlock); assert.match(cli(['unadopt', 'port'], m.env, m.home).stdout, /Removed 1 block/); assert.equal(fs.readFileSync(target, 'utf8').trim(), keep.trim());

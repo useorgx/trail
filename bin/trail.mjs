@@ -16,7 +16,9 @@ if (process.argv[2] === 'receipt-hook') {
     if (process.argv[3] === 'reconcile') { const { reconcileCloudReceipts } = await import('../src/sync.mjs'); console.log(JSON.stringify(await reconcileCloudReceipts({ base: value('base'), workspace: value('workspace'), cursor: value('cursor'), ...(value('limit') ? { limit: Number(value('limit')) } : {}) }))); }
     else if (process.argv[3] === 'worker') { const worker = await receiptHookWorker(); if (worker) await new Promise((resolve) => worker.server.once('close', resolve)); }
     else if (process.argv[3] === 'run') { let input = ''; for await (const chunk of process.stdin) input += chunk; await runReceiptHook(input, { client, cloudRequired: process.argv.includes('--cloud-required') }); }
-    else if (['install', 'prepare'].includes(process.argv[3])) console.log(JSON.stringify(installReceiptHooks(fileURLToPath(import.meta.url), { base: value('base'), client, prepare: process.argv[3] === 'prepare', consent: value('consent'), workspace: value('workspace') })));
+    else if (['install', 'prepare'].includes(process.argv[3])) { console.log(JSON.stringify(installReceiptHooks(fileURLToPath(import.meta.url), { base: value('base'), client, prepare: process.argv[3] === 'prepare', consent: value('consent'), workspace: value('workspace') })));
+      // The hook runs this exact file later, and npx keeps it in a cache that npm may clear.
+      if (/[\\/]_npx[\\/]/.test(process.argv[1])) process.stderr.write('Installed, but npx keeps trail in a temporary folder, so uploads stop if npm clears it. To make it last: npm install -g @useorgx/trail && trail receipt-hook install\n'); }
     else if (process.argv[3] === 'uninstall') console.log(JSON.stringify(await uninstallReceiptHooks({ client })));
     else console.log(JSON.stringify(receiptHookStatus({ client })));
   } catch (error) { process.stderr.write(`trail receipt-hook: ${error.message}\n`); process.exitCode = 1; }
@@ -39,18 +41,30 @@ import { CLIENTS, CLIENT_NAMES } from '../src/clients.mjs';
 import { palette } from '../src/ui/term.mjs';
 import { creditsText } from '../src/credits.mjs';
 import { guardStatus, installGuard, uninstallGuard, preventedCount } from '../src/guard.mjs';
+import { printRunnableCommands, viaPackageRunner, NPX } from '../src/ui/invocation.mjs';
+import { saveEverywhere, sharedRule } from '../src/everywhere.mjs';
 import { fileURLToPath } from 'node:url';
+import fs from 'node:fs';
 
 process.stdout.on('error', (e) => { if (e.code === 'EPIPE') process.exit(0); throw e; });
 const argv = process.argv.slice(2);
 const cmd = argv[0] && !argv[0].startsWith('-') ? argv[0] : null;
 const flag = (k) => argv.includes('--' + k);
+const yes = async (q) => {
+  if (flag('yes')) return true; if (!process.stdin.isTTY) return false;
+  const rl = (await import('node:readline')).createInterface({ input: process.stdin, output: process.stdout });
+  const a = await new Promise((res) => rl.question(q, res)); rl.close(); return /^y(es)?$/i.test(a.trim());
+};
 const val = (k) => { const i = argv.indexOf('--' + k); return i >= 0 ? argv[i + 1] : undefined; };
+const nothingRead = () => { try { return !fs.readdirSync(P.sessions).length; } catch { return true; } };
 const opts = { since: val('since') ? new Date(val('since')) : undefined, client: val('client'), rebuild: flag('rebuild'), plain: flag('plain'), receipts: flag('receipts'), base: val('base') };
+
+// JSON is data for a program and help says it once at the top; everything else prints commands that can be pasted.
+if (!flag('json') && !flag('help') && !['help', 'summary', 'methods'].includes(cmd) && argv[0] !== '-h') printRunnableCommands();
 
 const HELP = `orgx trail — see what your coding agents did and where they got stuck. Local, no model, no upload.
   Reads ${CLIENT_NAMES.slice(0, -1).join(', ')} and ${CLIENT_NAMES.at(-1)}.
-
+${viaPackageRunner() ? `\n  You started trail with npx, so type  ${NPX}  wherever this says  trail.\n` : ''}
   trail              read new work, then open the explorer
   trail scan         read new work only (add --rebuild to reread everything)
   trail --demo       try it on a made-up history (reads nothing from your machine)
@@ -75,9 +89,11 @@ const HELP = `orgx trail — see what your coding agents did and where they got 
   trail efficiency   estimated spend, the share lost to recoveries and repeated failures, top walls by cost
                      --spend <usd> adds a total from another tool, labelled as your figure   (--json)
   trail adopt <id>   write a selected fix into AGENTS.md / CLAUDE.md        (--to <file>)
+                     --everywhere keeps the rule in your OrgX workspace instead of a file; asks first, sends only the rule
   trail methods list|publish|remove  deliver a current ratified OrgX method (--workspace <id>; publish is preview until --yes)
   trail copy <id>    copy a selected fix: --as prompt (default) | rule | command
   trail unadopt <id> remove a fix trail wrote into CLAUDE.md / AGENTS.md   (--from <file> for a block with no local record)
+                     --everywhere takes the rule out of your OrgX workspace
   trail experiments  did your AGENTS.md / CLAUDE.md edits change agent behavior? (95% intervals)
   trail bench        test whether a model would repeat known failures (--models haiku,sonnet · --limit 10)
   trail share <id>   a public page for a fix, measured across everyone who adopted it (--copy)
@@ -111,6 +127,9 @@ if (cmd === 'methods') {
 else if (flag('version') || argv[0] === '-v') { const { trailVersion } = await import('../src/feedback.mjs'); console.log(trailVersion()); }
 else if (flag('help') || argv[0] === '-h' || cmd === 'help') console.log(HELP);
 else if (cmd === 'rules') { const { rulesCommand } = await import('../src/rules-cli.mjs'); try { process.exitCode = await rulesCommand({ args: argv.slice(1).filter((a, i, all) => !a.startsWith('--') && !['--limit', '--since', '--client', '--tell', '--out'].includes(all[i - 1])), flag, val, opts, C: palette(opts.plain), bin: fileURLToPath(import.meta.url) }); } catch (e) { process.stderr.write(`trail rules: ${e.message}\n`); process.exitCode = 1; } }
+else if (['walls', 'goals', 'receipts', 'workstreams', 'search', 'review'].includes(cmd) && !flag('json') && !flag('export') && nothingRead()) {
+  console.log('Trail has not read any agent sessions on this machine yet.\n  Read yours:              trail scan\n  See a made-up history:   trail --demo');
+}
 else if (flag('demo') || cmd === 'demo') { const { demo } = await import('../src/demo.mjs'); await demo(fileURLToPath(import.meta.url)); }
 else if (cmd === 'scan') await scanView(opts);
 else if (cmd === 'explore') await explore();
@@ -225,7 +244,8 @@ else if (cmd === 'sync' && flag('receipts')) {
 }
 else if (cmd === 'sync') {
   try { const r = await sync({ dryRun: flag('dry-run'), withTitles: flag('with-titles'), base: val('base'), limit: val('limit') ? +val('limit') : undefined });
-    if (r.dryRun) { console.log(`Would send ${r.sessions} sessions (${r.threads} threads, ${r.adoptions} adopted fixes) in ${r.requests} request(s) to ${r.url}\nPrivacy: ${r.privacy}. Transcripts, prompts, file paths and commit messages stay on this machine.\n\nOne session exactly as it would be sent:`); console.log(JSON.stringify(r.example, null, 1)); }
+    if (r.dryRun && !r.example) console.log(`Nothing to send${r.adoptions ? ` but ${r.adoptions} adopted fix${r.adoptions === 1 ? '' : 'es'}` : ''}: ${nothingRead() ? 'no agent sessions have been read on this machine yet. Run `trail scan` first' : 'every session read so far was already sent'}.`);
+    else if (r.dryRun) { console.log(`Would send ${r.sessions} sessions (${r.threads} threads, ${r.adoptions} adopted fixes) in ${r.requests} request(s) to ${r.url}\nPrivacy: ${r.privacy}. Transcripts, prompts, file paths and commit messages stay on this machine.\n\nOne session exactly as it would be sent:`); console.log(JSON.stringify(r.example, null, 1)); }
     else console.log(`Sent ${r.sessions} sessions (${r.threads} threads) to ${r.url} · ${r.privacy} · key from ${r.credential}${r.workspace ? ` · workspace ${r.workspace}` : ''}`); }
   catch (e) { console.error(e.message); process.exitCode = 1; }
 }
@@ -251,13 +271,17 @@ else if (cmd === 'walls' || cmd === 'adopt' || cmd === 'copy') {
   } else {
     const w = find(argv[1]) || (cmd === 'adopt' ? await fromCatalog(argv[1]) : null);
     if (!w) { console.error(`No wall matches "${argv[1] || ''}". See: trail walls`); process.exitCode = 1; }
+    else if (flag('everywhere')) {
+      console.log(`\n  Keep this rule in your OrgX workspace:\n    + ${sharedRule(w._w)}\n  Only that sentence is sent. It joins the rules you wrote there, for the AI apps you connect to OrgX.\n  Remove it any time: trail unadopt ${w.id} --everywhere`);
+      if (await yes('  Save it? [y/N] ')) { try { const r = await saveEverywhere(w._w, { base: val('base') }); console.log(`  Saved in ${r.workspace ? `“${r.workspace}”` : 'your OrgX workspace'}. AI apps you connect to OrgX can read it from their next session.`); } catch (e) { console.error(`  ${e.message}`); process.exitCode = 1; } }
+      else console.log('  Nothing sent.' + (process.stdin.isTTY ? '' : ' Pass --yes to save without asking.'));
+    }
     else if (cmd === 'copy') { const as = val('as') || 'prompt'; const text = w.action[as] ?? w.action.prompt; console.log(copy(text) ? `Copied the ${as} for “${w.name}”.` : text); }
     else {
       const to = val('to') || targetsFor(w._w)[0]?.file; const pv = adoptPreview(w._w, to);
       if (w.noBaseline) console.log(`\n  “${w.name}” has not been seen on this machine, so there is no local baseline yet.\n  You can adopt the fix now; trail can measure its effect only once it has read sessions from before and after (run \`trail\`).`);
       console.log(`\n  ${pv.replaces ? 'Replace the block in' : pv.exists ? 'Append to' : 'Create'} ${to}:\n${pv.block.trim().split('\n').map((l) => '    + ' + l).join('\n')}\n  ${pv.exists ? 'A copy of the current file is kept in ~/.orgx/trail/backup. ' : ''}Remove it any time: trail unadopt ${pv.id}   (other files: --to <path>)`);
-      let ok = flag('yes'); if (!ok && process.stdin.isTTY) { const rl = (await import('node:readline')).createInterface({ input: process.stdin, output: process.stdout }); ok = /^y(es)?$/i.test((await new Promise((res) => rl.question('  Write it? [y/N] ', res))).trim()); rl.close(); }
-      if (ok) { const r = adopt(w._w, to); console.log(`  Wrote the fix for “${w.name}” into ${r.target}`); } else console.log('  Nothing written.' + (process.stdin.isTTY ? '' : ' Pass --yes to write without asking.'));
+      if (await yes('  Write it? [y/N] ')) { const r = adopt(w._w, to); console.log(`  Wrote the fix for “${w.name}” into ${r.target}\n  Use other AI apps too? Keep the same rule in OrgX for all of them: trail adopt ${w.id} --everywhere`); } else console.log('  Nothing written.' + (process.stdin.isTTY ? '' : ' Pass --yes to write without asking.'));
     }
   }
 }
@@ -364,6 +388,14 @@ else if (cmd === 'guard') {
   if (sub === 'install') { const p = installGuard(fileURLToPath(import.meta.url)); const st = guardStatus(); console.log(`Guard installed in ${p} (a backup of the old file is in ~/.orgx/trail/backup).\nIt acts only in don't-ask sessions and guards ${st.walls} walls with evidence behind them. Remove it: trail guard uninstall`); }
   else if (sub === 'uninstall') console.log(uninstallGuard() ? 'Guard removed.' : 'Guard was not installed.');
   else { const st = guardStatus(); console.log(flag('json') ? JSON.stringify(st) : `Guard ${st.installed ? 'installed' : 'not installed'} · ${st.walls} walls guarded · trail stopped ${st.prevented} rediscoveries · ${st.settings}`); }
+}
+else if (cmd === 'unadopt' && flag('everywhere')) {
+  // The rule is found by its text, so this works on a machine that never read the wall, for named fixes.
+  const { wallById } = await import('../src/walls.mjs'); const id = argv[1]; const named = wallById(id);
+  const w = named ? { sig: named.id } : (() => { const K = readCorpus(); return [...K.walls, ...K.marked].find((x) => wallId(x.sig) === id); })();
+  if (!w) { console.error(`No wall matches "${id || ''}". See: trail walls`); process.exitCode = 1; }
+  else try { const r = await saveEverywhere(w, { base: val('base'), remove: true }); console.log(r.removed ? `Removed from ${r.workspace ? `“${r.workspace}”` : 'your OrgX workspace'}. Files on this machine were not touched.` : 'That rule was not in your OrgX workspace.'); }
+  catch (e) { console.error(e.message); process.exitCode = 1; }
 }
 else if (cmd === 'unadopt') { const r = unadopt(argv[1], val('from') ? { files: [val('from')] } : undefined); console.log(r.length ? `Removed ${r.length} block(s): ${r.map((a) => a.target).join(', ')}` : 'Nothing adopted under that id.'); }
 else if (!cmd) { await scanView(opts); if (process.stdout.isTTY && !opts.plain && loadSessions().length) { console.log('\n  Opening the explorer…'); await new Promise((r) => setTimeout(r, 700)); await explore(); } }

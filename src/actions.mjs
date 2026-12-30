@@ -14,7 +14,7 @@ export function actionFor(wall) {
   return {
     id, rule,
     prompt: `Add this rule to this repo's AGENTS.md (create it if missing), in its own short section, then show me the diff:\n\n- ${rule}\n\nWhy: my agents hit "${wall.name}" in ${wall.sessions} earlier sessions (found by orgx trail).`,
-    command: `npx @useorgx/trail adopt ${id}`,
+    command: `npx -y @useorgx/trail adopt ${id}`,
   };
 }
 
