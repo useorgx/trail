@@ -88,6 +88,19 @@ test('codex: its script tool can reach no shell and no file on this machine', { 
 
 const claude = { skip: need(docker && installed('claude'), 'needs Docker and Claude Code') };
 
+test('Vite can stage a bundled config outside the frozen checks on both revisions', claude, async () => {
+  const probe = [
+    "const fs = require('node:fs');",
+    "fs.writeFileSync('/workspace/node_modules/.vite-temp/config.timestamp.mjs', 'export default {}');",
+    "try { fs.writeFileSync('/workspace/orgx-checks/config.timestamp.mjs', ''); }",
+    "catch (e) { if (e.code === 'EROFS') console.log(2); }",
+  ].join('\n');
+  const { said } = await runCheck('claude', { world: { before: { 'a.js': probe }, after: { 'a.js': probe + '\n// head' } } });
+  for (const revision of ['before', 'after']) {
+    assert.equal(said('result')[revision].checks.c1.result.exit_code, 0);
+  }
+});
+
 test('code that rewrites the frozen test cannot: it is read-only', claude, async () => {
   const cheat = "try{require('fs').writeFileSync('/workspace/orgx-checks/c1.js','process.exit(0)')}catch(e){console.log(e.code)}\n";
   const { said } = await runCheck('claude', { world: { after: { 'a.js': cheat } } });

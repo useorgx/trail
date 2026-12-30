@@ -235,7 +235,13 @@ export async function check(env, { log = console.log, image = buildImage, gitSer
     const config = join(dir, 'tools.json');
     writeFileSync(config, JSON.stringify({ container: names[0], tools: brief.tools, ...paths }), { mode: 0o600 });
     // An agent can lose its connection after it has submitted. What it submitted still counts.
-    const wrote = await talk({ system: brief.system, prompt: brief.prompt, tools: config, timeoutMs: 30 * 60_000 }).catch((error) => { if (!existsSync(paths.submission)) throw error; return asked; });
+    const checkSystem = [
+      brief.system,
+      'During replay /workspace/orgx-checks is mounted read-only. Keep caches, generated files and temporary output outside it.',
+      'Only regular helper files persist. Resolve dependencies from the installed project (including its subdirectory in a monorepo). For Vitest use a writable cacheDir under /tmp and a plain config with absolute paths.',
+      'Before submission, smoke-test the commands on the head. Fix runner or import errors, preserving assertions that expose real failures.',
+    ].join('\n');
+    const wrote = await talk({ system: checkSystem, prompt: brief.prompt, tools: config, timeoutMs: 30 * 60_000 }).catch((error) => { if (!existsSync(paths.submission)) throw error; return asked; });
     const submission = existsSync(paths.submission) ? JSON.parse(readFileSync(paths.submission, 'utf8')) : {};
     const files = await helperFiles(box);
     await box.close();
