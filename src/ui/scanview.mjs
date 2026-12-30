@@ -9,6 +9,7 @@ import { wallId } from '../actions.mjs';
 import { buildGuard } from '../guard.mjs';
 import { ruleFor } from '../adopt.mjs';
 import { headline, expiringSoon } from '../headline.mjs';
+import { findingLines, nextFix, passed } from '../first.mjs';
 import { claudeRetention } from '../privacy.mjs';
 import { CLIENTS, CLIENT_NAMES } from '../clients.mjs';
 import { coverage } from '../cost.mjs';
@@ -71,8 +72,14 @@ export async function scanView(opts) {
     say(`  ${C.mid}See it on a made-up history: ${C.lime}trail --demo${C.r}${C.mid}  ·  Something missing? ${C.lime}trail feedback${C.r}`);
     return res;
   }
+  const adoptions = loadAdoptions();
+  // Plain `trail` leads with one finding from this history; `trail scan` keeps its summary first.
+  const fix = nextFix(K2.walls, adoptions, opts.lead ? passed() : undefined); const lead = opts.lead ? fix : null;
+  // When a question follows, the finding goes last so the rule sits right above it.
+  const found = lead ? findingLines(C, lead, out.columns || 100) : [];
+  if (lead && !opts.ask) { found.forEach(say); say(''); }
   // The ratchet: what held, what came back, what is new since the last run (src/ratchet.mjs).
-  const adoptions = loadAdoptions(); const rl = ratchetLine(ratchet(K2, adoptions, loadLastRun()));
+  const rl = ratchetLine(ratchet(K2, adoptions, loadLastRun()));
   if (rl) say(`  ${C.mid}${rl}${C.r}`);
   try { saveLastRun(K2); } catch {}
   say(`  ${C.b}${res.todo ? `Read ${fmt(res.todo)} sessions (${fmt(res.bytes / 1e6)} MB) in ${res.secs.toFixed(1)}s` : 'Up to date. Nothing new since the last read.'}${C.r}${C.mid} · $0.00 · nothing left this machine${C.r}`);
@@ -86,14 +93,13 @@ export async function scanView(opts) {
   if (res.failures.length) say(`  ${C.dim}${res.failures.length} files could not be read.${C.r}`);
   if (discover.unreadable) say(`  ${C.dim}${fmt(discover.unreadable)} compressed Codex sessions were not read: this Node cannot read zstd. Node 22.15 or later can.${C.r}`);
   const ml = markedLine(K2); if (ml) say(`  ${C.dim}${ml}${C.r}`);
-  if (all.length) {
+  if (all.length && !(opts.ask && lead)) {
     say('');
     // A local wall that matches a named fix in the catalog (src/walls.mjs) is offered first, with the rule it would
     // write. No adopter count is shown: a default scan is offline, and a count is only ever shown when the server
     // reports it as measured (5 or more adopters).
-    const taken = new Set(adoptions.map((a) => a.sig)); const named = K2.walls.filter((w) => w.named && wallById(w.sig) && !taken.has(w.sig));
-    const fix = named.find((w) => w.sig !== 'denied-other') || named[0];
-    if (fix) {
+    if (lead) say(`  ${C.dim}next  ${C.lime}trail adopt ${wallId(lead.sig)}${C.dim}  shows where the rule goes and asks before it writes${C.r}`);
+    else if (fix) {
       const W = Math.min(out.columns || 100, 118);
       say(`  ${C.dim}next  ${C.lime}trail adopt ${wallId(fix.sig)}${C.dim}  the named fix for “${fix.name}”, hit in ${fmt(fix.sessions)} sessions${C.r}`);
       const rule = ruleFor(fix); const room = W - 14;
@@ -104,5 +110,6 @@ export async function scanView(opts) {
     say(`  ${C.dim}      ${C.lime}trail walls${C.dim}     the failures worth fixing${C.r}`);
     say(`  ${C.dim}      ${C.lime}trail feedback${C.dim}  tell us what was wrong or missing${C.r}`);
   }
-  return res;
+  if (lead && opts.ask) { say(''); found.forEach(say); }
+  return { ...res, lead };
 }

@@ -54,5 +54,5 @@ export async function demo(binPath) {
   console.log('  Demo: 48 made-up sessions across 5 projects. Nothing on your machine was read. (Exit with q.)');
   await new Promise((res) => { const p = spawn(process.execPath, [binPath, 'explore'], { stdio: 'inherit', env: { ...process.env, TRAIL_HOME: home, TRAIL_DEMO: '1' } }); p.on('close', res); });
   fs.rmSync(home, { recursive: true, force: true });
-  console.log('  That was a demo. Run `npx @useorgx/trail` to see your own agents’ work (it stays on your machine).');
+  console.log('  That was a demo. Run `npx -y @useorgx/trail` to see your own agents’ work (it stays on your machine).');
 }

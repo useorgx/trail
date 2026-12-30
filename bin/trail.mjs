@@ -55,6 +55,7 @@ const yes = async (q) => {
   const rl = (await import('node:readline')).createInterface({ input: process.stdin, output: process.stdout });
   const a = await new Promise((res) => rl.question(q, res)); rl.close(); return /^y(es)?$/i.test(a.trim());
 };
+const pressEnter = async (q) => { const rl = (await import('node:readline')).createInterface({ input: process.stdin, output: process.stdout }); await new Promise((res) => { rl.once('close', res); rl.question(q, res); }); rl.close(); };
 const val = (k) => { const i = argv.indexOf('--' + k); return i >= 0 ? argv[i + 1] : undefined; };
 const nothingRead = () => { try { return !fs.readdirSync(P.sessions).length; } catch { return true; } };
 const opts = { since: val('since') ? new Date(val('since')) : undefined, client: val('client'), rebuild: flag('rebuild'), plain: flag('plain'), receipts: flag('receipts'), base: val('base') };
@@ -400,5 +401,17 @@ else if (cmd === 'unadopt' && flag('everywhere')) {
   catch (e) { console.error(e.message); process.exitCode = 1; }
 }
 else if (cmd === 'unadopt') { const r = unadopt(argv[1], val('from') ? { files: [val('from')] } : undefined); console.log(r.length ? `Removed ${r.length} block(s): ${r.map((a) => a.target).join(', ')}` : 'Nothing adopted under that id.'); }
-else if (!cmd) { await scanView(opts); if (process.stdout.isTTY && !opts.plain && loadSessions().length) { console.log('\n  Opening the explorer…'); await new Promise((r) => setTimeout(r, 700)); await explore(); } }
+else if (!cmd) {
+  const ask = !!process.stdout.isTTY && !!process.stdin.isTTY && !opts.plain;
+  const { lead } = await scanView({ ...opts, lead: true, ask });
+  if (lead && ask) {
+    const { targetFor, shortPath, pass } = await import('../src/first.mjs'); const { adopt } = await import('../src/adopt.mjs'); const to = targetFor(lead);
+    if (await yes(`\n  Add this rule to ${shortPath(to)}? [y/N] `)) { const r = adopt(lead, to); console.log(`  Added. Trail will show whether it happens again. Undo: trail unadopt ${r.id}`); }
+    else { pass(lead.sig); console.log('  Nothing written. Trail will not ask about this one again; it stays in: trail walls'); }
+  }
+  if (process.stdout.isTTY && !opts.plain && loadSessions().length) {
+    if (ask) await pressEnter('\n  Press Enter to see all your work ');
+    await explore();
+  }
+}
 else { console.log(HELP); process.exitCode = 1; }
