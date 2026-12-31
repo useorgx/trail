@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { ruleFor, targetsFor } from './adopt.mjs';
 import { HOME } from './store.mjs';
+import { worthSharing } from './everywhere.mjs';
 import { wallById } from './walls.mjs';
 import { fmt, shortDate } from './ui/term.mjs';
 
@@ -13,11 +14,12 @@ const FILE = path.join(HOME, 'passed.json');
 export function passed() { try { return new Set(JSON.parse(fs.readFileSync(FILE, 'utf8'))); } catch { return new Set(); } }
 export function pass(sig) { try { fs.mkdirSync(HOME, { recursive: true, mode: 0o700 }); fs.writeFileSync(FILE, JSON.stringify([...passed().add(sig)]), { mode: 0o600 }); } catch {} }
 
-/** The named wall to lead with: most sessions first, one that is not adopted yet and was not turned down. */
+/** The wall to lead with: most sessions first, not adopted yet, not turned down, and with a rule that says what to do
+ * (a named fix, a cause the error states, or a command that worked). One with no known fix is never the opening. */
 export function nextFix(walls, adoptions = [], skip = new Set()) {
   const taken = new Set(adoptions.map((a) => a.sig));
-  const named = walls.filter((w) => w.named && wallById(w.sig) && !taken.has(w.sig) && !skip.has(w.sig));
-  return named.find((w) => w.sig !== 'denied-other') || named[0] || null;
+  const known = walls.filter((w) => worthSharing(w) && !taken.has(w.sig) && !skip.has(w.sig));
+  return known.find((w) => w.sig !== 'denied-other') || known[0] || null;
 }
 
 /** A failure seen in one project belongs in that project's file. One seen in several belongs in the client's own. */
@@ -41,7 +43,8 @@ export function wrap(text, width) {
 export function findingLines(C, wall, width = 100) {
   const room = Math.min(width, 100) - 6; const L = []; const list = [...(wall.list || [])].sort((a, b) => String(b.start).localeCompare(String(a.start)));
   const projects = Object.keys(wall.projects || {}).length; const again = wall.sessions > 1;
-  L.push(...wrap(`${again ? 'Your agents keep hitting the same failure' : 'Your agents hit a failure with a known fix'}: ${wall.name}`, room).map((l) => `  ${C.b}${C.ink}${l}${C.r}`));
+  const name = wallById(wall.sig) ? wall.name : String(wall.name).replace(/^\w+: /, ''); // grouped walls start with the tool's name
+  L.push(...wrap(`${again ? 'Your agents keep hitting the same failure' : 'Your agents hit a failure with a known fix'}: ${name}`, room).map((l) => `  ${C.b}${C.ink}${l}${C.r}`));
   L.push(`  ${C.mid}${fmt(wall.sessions)} separate ${again ? 'sessions' : 'session'}${projects > 1 ? ` across ${projects} projects` : ''}${list[0] ? ` · last on ${shortDate(list[0].start)} in ${list[0].project}` : ''}${C.r}`);
   const words = wall.samples?.[0];
   if (words) { L.push('', `  ${C.dim}What it said${C.r}`); const lines = wrap(words, room); for (const l of lines.slice(0, 3)) L.push(`    ${C.coral}│${C.r} ${l.slice(0, room)}`); if (lines.length > 3) L.push(`    ${C.coral}│${C.r} …`); }
