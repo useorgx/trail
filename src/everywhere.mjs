@@ -29,6 +29,8 @@ export const worthSharing = (wall) => !!wallById(wall.sig) || (wall.remedy || re
 // sent is remembered here, so it can still be taken out after the wording has changed.
 const SENT = path.join(HOME, 'everywhere.json');
 const loadSent = () => { try { const x = JSON.parse(fs.readFileSync(SENT, 'utf8')); return x && typeof x === 'object' && !Array.isArray(x) ? x : {}; } catch { return {}; } };
+/** Which failures already have their rule in OrgX, as far as this computer knows. */
+export const sentRules = () => new Set(Object.keys(loadSent()));
 const saveSent = (x) => { fs.mkdirSync(HOME, { recursive: true, mode: 0o700 }); fs.writeFileSync(SENT, JSON.stringify(x, null, 1), { mode: 0o600 }); };
 
 export async function saveEverywhere(wall, { base, remove = false, fetchImpl = fetch } = {}) {

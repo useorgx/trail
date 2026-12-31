@@ -20,7 +20,7 @@ npx -y @useorgx/trail --demo
 
 Use `1`–`5` to switch views and `q` to exit. The demo reads no local session history and removes its temporary data when you exit.
 
-To analyze your own history, run `npx -y @useorgx/trail`. npx installs nothing, so wherever this page says `trail <command>`, type `npx -y @useorgx/trail <command>`, or run `npm install -g @useorgx/trail` once. It reads the supported clients' local history, shows the one repeated failure with a known fix that hit the most sessions, asks whether to add the rule that fixes it, then opens the terminal explorer; no model is needed. Uploads and paid analysis are separate, explicit actions.
+To analyze your own history, run `npx -y @useorgx/trail`. npx installs nothing, so wherever this page says `trail <command>`, type `npx -y @useorgx/trail <command>`, or run `npm install -g @useorgx/trail` once. It reads the supported clients' local history, shows the one repeated failure with a known fix that hit the most sessions, asks whether to add the rule that fixes it, then opens the terminal explorer; no model is needed. Uploads and paid analysis are separate, explicit actions. Each later run plays the work it already read again for up to about three seconds; any key skips it. Once a rule is in a file here, Trail offers to keep it in OrgX too, shows the exact sentence, and sends nothing without a yes.
 
 ## Share it
 
