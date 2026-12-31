@@ -14,6 +14,16 @@ if (process.argv[2] === 'pair') {
   catch (error) { process.stderr.write(`trail pair: ${error.message}\n`); process.exitCode = 1; }
   process.exit();
 }
+// Automatic uploads carry the person's own words, so turning them on in a terminal shows a real example first.
+async function agreeToAutomatic(client, base) {
+  const { confirmFirstUpload, receiptPreview } = await import('../src/first-upload.mjs');
+  const { credential, syncReceipts } = await import('../src/sync.mjs');
+  const { printRunnableCommands } = await import('../src/ui/invocation.mjs');
+  if (!credential()?.key) return true; // install explains how to connect
+  if (process.stdin.isTTY && process.stdout.isTTY) printRunnableCommands();
+  const ask = async (q) => { const rl = (await import('node:readline')).createInterface({ input: process.stdin, output: process.stdout }); const a = await new Promise((res) => { rl.once('close', () => res('')); rl.question(q, res); }); rl.close(); return /^y(es)?$/i.test(a.trim()); };
+  return confirmFirstUpload({ kind: 'automatic', automatic: true, assumeYes: process.argv.includes('--yes'), ask, everything: 'trail sync --receipts --dry-run', preview: async () => receiptPreview(await syncReceipts({ dryRun: true, base, limit: 1 }), { automatic: { codex: 'Codex', claude: 'Claude Code' }[client] || 'your coding tools' }) });
+}
 if (process.argv[2] === 'receipt-hook') {
   const { runReceiptHook, receiptHookWorker, installReceiptHooks, uninstallReceiptHooks, receiptHookStatus } = await import('../src/receipt-hooks.mjs');
   const { fileURLToPath } = await import('node:url');
@@ -23,6 +33,7 @@ if (process.argv[2] === 'receipt-hook') {
     if (process.argv[3] === 'reconcile') { const { reconcileCloudReceipts } = await import('../src/sync.mjs'); console.log(JSON.stringify(await reconcileCloudReceipts({ base: value('base'), workspace: value('workspace'), cursor: value('cursor'), ...(value('limit') ? { limit: Number(value('limit')) } : {}) }))); }
     else if (process.argv[3] === 'worker') { const worker = await receiptHookWorker(); if (worker) await new Promise((resolve) => worker.server.once('close', resolve)); }
     else if (process.argv[3] === 'run') { let input = ''; for await (const chunk of process.stdin) input += chunk; await runReceiptHook(input, { client, cloudRequired: process.argv.includes('--cloud-required') }); }
+    else if (process.argv[3] === 'install' && !(await agreeToAutomatic(client, value('base')))) {}
     else if (['install', 'prepare'].includes(process.argv[3])) { console.log(JSON.stringify(installReceiptHooks(fileURLToPath(import.meta.url), { base: value('base'), client, prepare: process.argv[3] === 'prepare', consent: value('consent'), workspace: value('workspace') })));
       // The hook runs this exact file later, and npx keeps it in a cache that npm may clear.
       if (/[\\/]_npx[\\/]/.test(process.argv[1])) process.stderr.write('Installed, but npx keeps trail in a temporary folder, so uploads stop if npm clears it. To make it last: npm install -g @useorgx/trail && trail receipt-hook install\n'); }
@@ -62,6 +73,13 @@ const yes = async (q) => {
   const rl = (await import('node:readline')).createInterface({ input: process.stdin, output: process.stdout });
   const a = await new Promise((res) => rl.question(q, res)); rl.close(); return /^y(es)?$/i.test(a.trim());
 };
+/** The first upload of each kind from a terminal is shown and asked about. Without a key there is nothing to agree to yet. */
+const agreed = async (kind, everything, build) => {
+  const { credential } = await import('../src/sync.mjs'); if (flag('dry-run') || !credential()?.key) return true;
+  const first = await import('../src/first-upload.mjs');
+  return first.confirmFirstUpload({ kind, everything, assumeYes: flag('yes'), ask: yes, preview: () => build(first) });
+};
+const pressEnter = async (q) => { const rl = (await import('node:readline')).createInterface({ input: process.stdin, output: process.stdout }); await new Promise((res) => { rl.once('close', res); rl.question(q, res); }); rl.close(); };
 const val = (k) => { const i = argv.indexOf('--' + k); return i >= 0 ? argv[i + 1] : undefined; };
 const nothingRead = () => { try { return !fs.readdirSync(P.sessions).length; } catch { return true; } };
 const opts = { since: val('since') ? new Date(val('since')) : undefined, client: val('client'), rebuild: flag('rebuild'), plain: flag('plain'), receipts: flag('receipts'), base: val('base') };
@@ -141,7 +159,10 @@ else if (['walls', 'goals', 'receipts', 'workstreams', 'search', 'review'].inclu
 else if (flag('demo') || cmd === 'demo') { const { demo } = await import('../src/demo.mjs'); await demo(fileURLToPath(import.meta.url)); }
 else if (cmd === 'scan') await scanView(opts);
 else if (cmd === 'explore') await explore();
-else if (cmd === 'watch') await watch(opts);
+else if (cmd === 'watch') {
+  // Watching is local; --receipts sends each checkpoint, so that asks the first time like the hook does.
+  if (!opts.receipts || flag('yes') || await agreeToAutomatic(opts.client, opts.base)) await watch(opts);
+}
 else if (cmd === 'open') await serve({ port: +(val('port') || 4747) });
 else if (cmd === 'deepen') {
   // Opt-in: Jev tags each language step and reads each goal's outcome; goals are then rebuilt. Paid either with your
@@ -240,19 +261,23 @@ else if (cmd === 'summary') { const K = readCorpus(); console.log(JSON.stringify
 else if (cmd === 'connect') {
   try { const r = await connect({ base: val('base') });
     console.log(r.already ? `Already connected: using the OrgX key from ${r.credential}.` : `Connected: the wizard stored your key (${r.credential}).`);
-    console.log('Nothing has been sent. `trail sync --dry-run` shows exactly what would go; `trail sync` sends it.'); }
+    console.log('Nothing has been sent. `trail sync` shows what would go and asks before the first upload.'); }
   catch (e) { console.error(e.message); process.exitCode = 1; }
 }
 else if (cmd === 'sync' && flag('receipts')) {
-  try { const { syncReceipts } = await import('../src/sync.mjs'); const r = await syncReceipts({ dryRun: flag('dry-run'), base: val('base'), limit: val('limit') ? +val('limit') : undefined, since: val('since') });
-    if (r.dryRun) { console.log(`Would send ${r.receipts} receipts to ${r.url} (${r.pending} not yet sent in total; --limit raises the batch)\nPrivacy: ${r.privacy}. Receipts include the ask, summaries, command lines and short output excerpts.\n\nOne receipt exactly as it would be sent:`); console.log(JSON.stringify(r.example, null, 1));
+  try { const { syncReceipts } = await import('../src/sync.mjs'); const options = { base: val('base'), limit: val('limit') ? +val('limit') : undefined, since: val('since') };
+    const go = await agreed('receipts', 'trail sync --receipts --dry-run', async ({ receiptPreview }) => { const p = await syncReceipts({ ...options, dryRun: true }); return p.receipts || p.signals?.pending ? receiptPreview(p) : null; });
+    const r = go && await syncReceipts({ ...options, dryRun: flag('dry-run') });
+    if (!r) {} else if (r.dryRun) { console.log(`Would send ${r.receipts} receipts to ${r.url} (${r.pending} not yet sent in total; --limit raises the batch)\nPrivacy: ${r.privacy}. Receipts include the ask, summaries, command lines and short output excerpts.\n\nOne receipt exactly as it would be sent:`); console.log(JSON.stringify(r.example, null, 1));
       if (r.signals?.pending) { console.log(`\nWould also send ${r.signals.pending} judgment signals (corrections, rejections, denials, stated rules, in your own words) to ${r.signals.url}. One exactly as it would be sent:`); console.log(JSON.stringify(r.signals.example, null, 1)); } }
     else console.log(`Sent ${r.receipts} receipts to ${r.url}${r.duplicate ? ` (${r.duplicate} were already there)` : ''} · ${r.privacy} · key from ${r.credential}${r.refused.length ? `\nRefused ${r.refused.length}: ${JSON.stringify(r.refused.slice(0, 3))}` : ''}${r.remaining ? `\n${r.remaining} still to send: run it again, or --limit N` : ''}${r.signals?.sent ? `\nSent ${r.signals.sent} judgment signals to ${r.signals.url}` : ''}${r.signals?.unsupported ? `\n${r.signals.pending} judgment signals kept on this machine: this OrgX does not take them yet` : r.signals?.error ? `\nJudgment signals not sent (${r.signals.error}); kept on this machine for next time` : ''}`); }
   catch (e) { console.error(e.message); process.exitCode = 1; }
 }
 else if (cmd === 'sync') {
-  try { const r = await sync({ dryRun: flag('dry-run'), withTitles: flag('with-titles'), base: val('base'), limit: val('limit') ? +val('limit') : undefined });
-    if (r.dryRun && !r.example) console.log(`Nothing to send${r.adoptions ? ` but ${r.adoptions} adopted fix${r.adoptions === 1 ? '' : 'es'}` : ''}: ${nothingRead() ? 'no agent sessions have been read on this machine yet. Run `trail scan` first' : 'every session read so far was already sent'}.`);
+  try { const options = { withTitles: flag('with-titles'), base: val('base'), limit: val('limit') ? +val('limit') : undefined };
+    const go = await agreed('outlines', `trail sync${flag('with-titles') ? ' --with-titles' : ''} --dry-run`, async ({ outlinePreview }) => { const p = await sync({ ...options, dryRun: true }); return p.sessions || p.adoptions ? outlinePreview(p) : null; });
+    const r = go && await sync({ ...options, dryRun: flag('dry-run') });
+    if (!r) {} else if (r.dryRun && !r.example) console.log(`Nothing to send${r.adoptions ? ` but ${r.adoptions} adopted fix${r.adoptions === 1 ? '' : 'es'}` : ''}: ${nothingRead() ? 'no agent sessions have been read on this machine yet. Run `trail scan` first' : 'every session read so far was already sent'}.`);
     else if (r.dryRun) { console.log(`Would send ${r.sessions} sessions (${r.threads} threads, ${r.adoptions} adopted fixes) in ${r.requests} request(s) to ${r.url}\nPrivacy: ${r.privacy}. Transcripts, prompts, file paths and commit messages stay on this machine.\n\nOne session exactly as it would be sent:`); console.log(JSON.stringify(r.example, null, 1)); }
     else console.log(`Sent ${r.sessions} sessions (${r.threads} threads) to ${r.url} · ${r.privacy} · key from ${r.credential}${r.workspace ? ` · workspace ${r.workspace}` : ''}`); }
   catch (e) { console.error(e.message); process.exitCode = 1; }
@@ -408,5 +433,17 @@ else if (cmd === 'unadopt' && flag('everywhere')) {
   catch (e) { console.error(e.message); process.exitCode = 1; }
 }
 else if (cmd === 'unadopt') { const r = unadopt(argv[1], val('from') ? { files: [val('from')] } : undefined); console.log(r.length ? `Removed ${r.length} block(s): ${r.map((a) => a.target).join(', ')}` : 'Nothing adopted under that id.'); }
-else if (!cmd) { await scanView(opts); if (process.stdout.isTTY && !opts.plain && loadSessions().length) { console.log('\n  Opening the explorer…'); await new Promise((r) => setTimeout(r, 700)); await explore(); } }
+else if (!cmd) {
+  const ask = !!process.stdout.isTTY && !!process.stdin.isTTY && !opts.plain;
+  const { lead } = await scanView({ ...opts, lead: true, ask });
+  if (lead && ask) {
+    const { targetFor, shortPath, pass } = await import('../src/first.mjs'); const { adopt } = await import('../src/adopt.mjs'); const to = targetFor(lead);
+    if (await yes(`\n  Add this rule to ${shortPath(to)}? [y/N] `)) { const r = adopt(lead, to); console.log(`  Added. Trail will show whether it happens again. Undo: trail unadopt ${r.id}`); }
+    else { pass(lead.sig); console.log('  Nothing written. Trail will not ask about this one again; it stays in: trail walls'); }
+  }
+  if (process.stdout.isTTY && !opts.plain && loadSessions().length) {
+    if (ask) await pressEnter('\n  Press Enter to see all your work ');
+    await explore();
+  }
+}
 else { console.log(HELP); process.exitCode = 1; }

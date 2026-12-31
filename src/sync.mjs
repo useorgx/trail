@@ -141,7 +141,7 @@ async function performOutlineSync({ dryRun = false, withTitles = false, base, li
   const url = `${root}/api/v1/trail/uploads`;
   if (dryRun) {
     const first = chunks[0] ? envelope(chunks[0].slice(0, 1), false) : null;
-    return { dryRun: true, url, scopeKnown, privacy: bounded ? 'bounded' : 'metadata_only', sessions: todo.length, requests: chunks.length, threads: todo.reduce((a, s) => a + s.threads.length, 0), adoptions: adoptions.length, example: first?.sessions[0] ?? null };
+    return { dryRun: true, url, scopeKnown, privacy: bounded ? 'bounded' : 'metadata_only', sessions: todo.length, requests: chunks.length, threads: todo.reduce((a, s) => a + s.threads.length, 0), adoptions: adoptions.length, repos: [...new Set(todo.map((s) => toSession(s, false).repo))], example: first?.sessions[0] ?? null };
   }
   let sent = 0, threads = 0; let workspace = null;
   for (let i = 0; i < chunks.length; i++) {

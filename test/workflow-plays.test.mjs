@@ -285,3 +285,26 @@ test('scan reads compressed and archived Codex rollouts once each', { skip: type
   assert.match(r.stdout, /Read 3 sessions/, 'a rollout that exists both plain and compressed is read once'); assert.match(r.stdout, /priced 3 of 3 sessions/);
   const sum = JSON.parse(cli(['summary'], m.env).stdout); assert.equal(sum.sessions, 3); assert.equal(sum.byClient.codex.sessions, 3); assert.ok(sum.costUsd > 0);
 });
+
+test('plain `trail` leads with one finding in its own words, and never repeats one that was turned down', async () => {
+  const { nextFix, targetFor, findingLines, shortPath } = await import('../src/first.mjs'); const { palette } = await import('../src/ui/term.mjs');
+  const wall = (sig, sessions, more = {}) => ({ sig, named: true, name: sig, sessions, projects: { web: sessions }, clients: { claude: sessions }, samples: ['listen EADDRINUSE :::3000'], list: [{ start: '2026-12-01T10:00:00Z', project: 'old' }, { start: '2026-12-09T10:00:00Z', project: 'web' }], ...more });
+  const walls = [wall('denied-other', 9), wall('port', 8), wall('no-module', 7), wall('made up from error text', 99, { named: false })];
+  assert.equal(nextFix(walls).sig, 'port'); assert.equal(nextFix(walls, [{ sig: 'port' }]).sig, 'no-module');
+  assert.equal(nextFix(walls, [], new Set(['port', 'no-module'])).sig, 'denied-other'); assert.equal(nextFix([walls[3]]), null);
+  // A failure without a named fix leads too, once Trail knows what to do about it.
+  const missing = wall('Bash: zsh: command not found: timeout', 12, { named: false, samples: ['zsh: command not found: timeout'], remedy: { basis: 'cause', rule: '`timeout` is not installed on this machine.' } });
+  assert.equal(nextFix([wall('unknown one', 20, { named: false, remedy: { basis: 'unknown', rule: 'x' } }), missing, ...walls]).sig, missing.sig);
+  assert.equal(nextFix([missing], [], new Set([missing.sig])), null);
+  const lines = findingLines(palette(true), missing).join('\n'); assert.match(lines, /same failure: zsh: command not found: timeout/); assert.match(lines, /\+ `timeout` is not installed/);
+  const several = { projects: { a: 1, b: 1 } };
+  assert.equal(targetFor(wall('port', 2, several), '/h'), path.join('/h', '.claude', 'CLAUDE.md'));
+  assert.equal(targetFor(wall('port', 2, { ...several, clients: { codex: 2 } }), '/h'), path.join('/h', '.codex', 'AGENTS.md'));
+  assert.equal(shortPath(path.join('/h', '.codex', 'AGENTS.md'), '/h'), path.join('~', '.codex', 'AGENTS.md'));
+  const text = findingLines(palette(true), wall('port', 8)).join('\n');
+  assert.match(text, /8 separate sessions · last on Dec 9 in web/); assert.match(text, /│ listen EADDRINUSE :::3000/); assert.match(text, /\+ A dev server is often already running/);
+  assert.ok(findingLines(palette(true), wall('port', 8), 50).every((l) => l.length <= 50));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'trail-first-')); writeDemo(home);
+  const first = clean(cli(['--plain'], { TRAIL_HOME: home })).stdout; assert.match(first, /^\s*Your agents keep hitting the same failure/); assert.match(first, /asks before it writes/);
+  assert.ok(!fs.existsSync(path.join(home, 'adoptions.json')), 'nothing is written without a yes');
+});
