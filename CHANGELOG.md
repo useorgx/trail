@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.12.1
+
+- **The opening finding uses every rule Trail can write.** Plain `trail` only led with failures that have a named fix. It now also leads with one whose cause the error states, or that the same other command got past in two sessions. A failure with no known fix is still never the opening.
+
 ## 0.12.0
 
 - **Your best finding first.** `npx -y @useorgx/trail` used to end on a list of numbers and open the explorer. It now ends on one failure your agents keep repeating: how many sessions hit it, where it last happened, the exact words it left, and the rule that says what to do instead. One question adds the rule to the file your agents read, and nothing is written without a yes. A finding you turn down is not asked about again and stays in `trail walls`. `trail scan` is unchanged.
