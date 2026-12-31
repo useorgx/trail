@@ -39,7 +39,7 @@ import { scanView } from '../src/ui/scanview.mjs';
 import { explore } from '../src/ui/explore.mjs';
 import { watch } from '../src/ui/watch.mjs';
 import { serve } from '../src/serve.mjs';
-import { loadSessions, P } from '../src/store.mjs';
+import { loadSessions, loadAdoptions, P } from '../src/store.mjs';
 import { readCorpus, markedLine } from '../src/marks.mjs';
 import { unadopt, adopt, adoptPreview, targetsFor } from '../src/adopt.mjs';
 import { actionFor, effectText, copy, wallId } from '../src/actions.mjs';
@@ -53,7 +53,7 @@ import { palette } from '../src/ui/term.mjs';
 import { creditsText } from '../src/credits.mjs';
 import { guardStatus, installGuard, uninstallGuard, preventedCount } from '../src/guard.mjs';
 import { printRunnableCommands, viaPackageRunner, NPX } from '../src/ui/invocation.mjs';
-import { saveEverywhere, sharedRule, worthSharing } from '../src/everywhere.mjs';
+import { saveEverywhere, sentRules, sharedRule, worthSharing } from '../src/everywhere.mjs';
 import { fileURLToPath } from 'node:url';
 import fs from 'node:fs';
 
@@ -71,6 +71,23 @@ const agreed = async (kind, everything, build) => {
   const { credential } = await import('../src/sync.mjs'); if (flag('dry-run') || !credential()?.key) return true;
   const first = await import('../src/first-upload.mjs');
   return first.confirmFirstUpload({ kind, everything, assumeYes: flag('yes'), ask: yes, preview: () => build(first) });
+};
+/** After the finding: the rules in files here, kept in OrgX for every AI app, then one piece of work to hand over. */
+const keepInOrgx = async () => {
+  const { toOffer, offerLines, turnDown, FIRST_WORK } = await import('../src/nextstep.mjs');
+  const rules = toOffer(readCorpus().walls, loadAdoptions()); const { baseUrl } = await import('../src/credentials.mjs'); const url = baseUrl(opts.base) + FIRST_WORK;
+  if (!rules.length) { if (sentRules().size) console.log(`\n  Next in OrgX: give it one piece of work and get it back checked. ${url}`); return; }
+  console.log(offerLines(palette(opts.plain), rules, process.stdout.columns || 100).join('\n'));
+  if (!(await yes('\n  Keep in OrgX? The first time, you sign in through your browser. [y/N] '))) { turnDown(rules); console.log(`  Nothing sent. Any time later: trail adopt ${wallId(rules[0].sig)} --everywhere`); return; }
+  let signedIn = false;
+  try {
+    console.log(''); await connect({ base: opts.base }); signedIn = true; let where = null;
+    for (const w of rules) where = (await saveEverywhere(w, { base: opts.base })).workspace || where;
+    console.log(`\n  Kept${where ? ` in “${where}”` : ''}. Take it out any time: trail unadopt ${wallId(rules[0].sig)} --everywhere`);
+  } catch (e) { console.log(`\n  Not kept in OrgX yet. ${e.message}\n  Your file still has the rule, and Trail will offer this again next time.`); if (!signedIn) return; }
+  const { openUrl } = await import('../src/feedback.mjs');
+  console.log(`\n  Next: give OrgX one piece of work and get it back checked.\n  ${url}`);
+  if (await yes('\n  Open it now? [y/N] ')) openUrl(url);
 };
 const pressEnter = async (q) => { const rl = (await import('node:readline')).createInterface({ input: process.stdin, output: process.stdout }); await new Promise((res) => { rl.once('close', res); rl.question(q, res); }); rl.close(); };
 const val = (k) => { const i = argv.indexOf('--' + k); return i >= 0 ? argv[i + 1] : undefined; };
@@ -433,6 +450,7 @@ else if (!cmd) {
     if (await yes(`\n  Add this rule to ${shortPath(to)}? [y/N] `)) { const r = adopt(lead, to); console.log(`  Added. Trail will show whether it happens again. Undo: trail unadopt ${r.id}`); }
     else { pass(lead.sig); console.log('  Nothing written. Trail will not ask about this one again; it stays in: trail walls'); }
   }
+  if (ask) await keepInOrgx();
   if (process.stdout.isTTY && !opts.plain && loadSessions().length) {
     if (ask) await pressEnter('\n  Press Enter to see all your work ');
     await explore();
