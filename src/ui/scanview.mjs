@@ -14,6 +14,9 @@ import { claudeRetention } from '../privacy.mjs';
 import { CLIENTS, CLIENT_NAMES } from '../clients.mjs';
 import { coverage } from '../cost.mjs';
 
+/** The longest a replay of already read work may take. */
+const REPLAY_MS = 2800;
+
 export async function scanView(opts) {
   const C = palette(opts.plain); const out = process.stdout; const live = !C.plain && out.isTTY;
   const stats = { sessions: 0, threads: 0, discovery: 0, recovered: 0, walled: 0, backs: 0, denied: 0, by: {} };
@@ -21,16 +24,18 @@ export async function scanView(opts) {
   const onSession = (s, s2) => {
     st = s2; stats.sessions++; stats.by[s.client] = (stats.by[s.client] || 0) + 1; stats.threads += s.threads.length; stats.denied += s.denied;
     for (const t of s.threads) { if (t.origin === 'surprise') t.kind === 'wall' ? stats.walled++ : t.kind === 'found' ? stats.discovery++ : stats.recovered++; stats.backs += t.backs.length; }
-    for (const w of s.walls) if (w.named) wallSessions.set(w.sig, (wallSessions.get(w.sig) || 0) + 1);
+    for (const w of s.walls) wallSessions.set(w.sig, (wallSessions.get(w.sig) || 0) + 1);
     recent.push(s); if (recent.length > 12) recent.shift();
   };
+  let replay = null; // set while already read sessions are shown again: nothing is being read then, so no MB/s
   const frame = () => {
     const W = Math.min(out.columns || 100, 118); const H = out.rows || 40;
     const el = ((Date.now() - st.t0) / 1000).toFixed(1); const got = st.doneBytes + st.streamed; const f = st.bytes ? Math.min(1, got / st.bytes) : 1;
     const L = [];
-    L.push(`${C.b}${C.lime}■${C.r}${C.b} orgx trail${C.r}  ${C.mid}reading your agents’ work, on this machine${C.r}`);
+    L.push(`${C.b}${C.lime}■${C.r}${C.b} orgx trail${C.r}  ${C.mid}${replay ? 'your agents’ work so far, on this machine' : 'reading your agents’ work, on this machine'}${C.r}`);
     L.push(`${C.dim}${'─'.repeat(W)}${C.r}`);
-    L.push(`  ${bar(C, f, 24)}  ${C.ink}${fmt(got / 1e6)}${C.mid} / ${fmt(st.bytes / 1e6)} MB · ${fmt(got / 1e6 / Math.max(0.1, (Date.now() - st.t0) / 1000))} MB/s · ${el}s${C.r}`);
+    if (replay) L.push(`  ${bar(C, stats.sessions / replay.total, 24)}  ${C.ink}${fmt(stats.sessions)}${C.mid} / ${fmt(replay.total)} sessions${replay.fresh ? ` · ${C.lime}${fmt(replay.fresh)} new since last time${C.mid}` : ''} · any key skips${C.r}`);
+    else L.push(`  ${bar(C, f, 24)}  ${C.ink}${fmt(got / 1e6)}${C.mid} / ${fmt(st.bytes / 1e6)} MB · ${fmt(got / 1e6 / Math.max(0.1, (Date.now() - st.t0) / 1000))} MB/s · ${el}s${C.r}`);
     L.push('');
     L.push(`  ${C.ink}${C.b}${fmt(stats.sessions).padStart(6)}${C.r}${C.mid} sessions  ${C.dim}${Object.keys(CLIENTS).filter((k) => stats.by[k]).map((k) => `${k} ${fmt(stats.by[k])}`).join(' · ')}${C.r}`);
     L.push(`  ${C.ink}${C.b}${fmt(stats.threads).padStart(6)}${C.r}${C.mid} work sequences${C.r}`);
@@ -48,20 +53,40 @@ export async function scanView(opts) {
     for (let k = Math.min(recent.length, nRecent); k < nRecent; k++) L.push('');
     L.push('');
     L.push(`  ${C.dim}failures repeated across separate sessions${C.r}`);
-    const top = [...wallSessions.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4); const mx = top[0]?.[1] || 1;
-    for (const [k, v] of top) L.push(`  ${C.coral}${String(v).padStart(5)}${C.r} ${bar(C, v / mx, 12, 'coral')}  ${C.ink}${wallById(k)?.name || k}${C.r}`);
+    const top = [...wallSessions.entries()].filter(([k, v]) => wallById(k) || v >= 3).sort((a, b) => b[1] - a[1]).slice(0, 4); const mx = top[0]?.[1] || 1;
+    for (const [k, v] of top) L.push(`  ${C.coral}${String(v).padStart(5)}${C.r} ${bar(C, v / mx, 12, 'coral')}  ${C.ink}${wallById(k)?.name || k.replace(/^\w+: /, '')}${C.r}`);
     for (let k = top.length; k < 4; k++) L.push('');
     out.write('\x1b[H' + L.map((l) => clip(l, W) + '\x1b[K').join('\n') + '\x1b[J');
+  };
+  const play = async (past) => {
+    Object.assign(stats, { sessions: 0, threads: 0, discovery: 0, recovered: 0, walled: 0, backs: 0, denied: 0, by: {} }); wallSessions.clear(); recent.length = 0;
+    const took = Math.min(REPLAY_MS, 1200 + past.length * 40); const t0 = Date.now(); let i = 0; let skipped = false;
+    const key = (b) => { if (b[0] === 3) { process.stdin.setRawMode(false); restore(); process.exit(130); } skipped = true; };
+    const keys = !!process.stdin.isTTY; if (keys) { process.stdin.setRawMode(true); process.stdin.resume(); process.stdin.on('data', key); }
+    try {
+      while (i < past.length) {
+        const upTo = skipped ? past.length : Math.min(past.length, Math.ceil((past.length * (Date.now() - t0)) / took) || 1);
+        for (; i < upTo; i++) onSession(past[i], st);
+        if (i < past.length) await new Promise((r) => setTimeout(r, 25));
+      }
+    } finally { if (keys) { process.stdin.off('data', key); process.stdin.setRawMode(false); process.stdin.pause(); } }
   };
   if (live) out.write('\x1b[?1049h\x1b[?25l');
   const restore = () => { if (live) out.write('\x1b[?25h\x1b[?1049l'); };
   process.once('SIGINT', () => { restore(); process.exit(130); });
   const timer = live ? setInterval(frame, 60) : null;
   const res = await scan({ ...opts, onSession, onProgress: (s) => { st = s; } });
+  const all = loadSessions();
+  // Every run gets the moment, not only the first: what was read before plays again, oldest to newest, so the last
+  // thing on screen is the newest work. A run that just read most of the history has already shown it.
+  if (live && opts.lead && !process.env.CI) {
+    const past = [...all].sort((a, b) => String(a.start).localeCompare(String(b.start)));
+    if (past.length > stats.sessions * 2) { replay = { total: past.length, fresh: res.todo ? stats.sessions : 0 }; await play(past); }
+  }
   if (timer) { clearInterval(timer); frame(); await new Promise((r) => setTimeout(r, 450)); }
   restore();
   // Refresh prevention rules from everything read so far.
-  const all = loadSessions(); const K2 = readCorpus(all); const h = headline(all, mutedSigs());
+  const K2 = readCorpus(all); const h = headline(all, mutedSigs());
   try { buildGuard(K2.walls.map((w) => ({ ...w, rule: ruleFor(w) }))); } catch {}
   const say = (s) => out.write(s + '\n');
   say('');

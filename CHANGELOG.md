@@ -5,6 +5,12 @@
 - `trail pair on`: Claude Code writes and Codex reviews, or the other way round with `--writer codex`. When the writer finishes, the reviewer reads the change against the person's own request, read-only, and its problems go straight back to the writer. At most 2 reviews a request (`--rounds`). A review that could not run is reported as not run, never as a pass. `trail pair review` runs one by hand, `trail pair status` counts them, `trail pair off` removes it.
 - `trail receipt --pr` has a line for those reviews when the branch has any.
 
+## 0.13.0
+
+- **The opening plays every time.** Plain `trail` showed your sessions landing only on the first read. A later run now plays the work it has already read again, oldest to newest, for up to about three seconds, and says how many sessions are new. Any key skips it. It is off with `--plain`, `NO_COLOR` and in scripts.
+- **One next step after a rule.** When a rule sits in a file on this computer, `trail` offers to keep it in OrgX too, for the AI apps you connect. It shows the exact sentences, signs you in through your browser if needed, and sends nothing without a yes. A no is remembered until you add another rule. After a yes it offers to open OrgX, where you can hand over one piece of work and get it back checked.
+- The opening also counts repeated failures that have no named fix.
+
 ## 0.12.1
 
 - **The opening finding uses every rule Trail can write.** Plain `trail` only led with failures that have a named fix. It now also leads with one whose cause the error states, or that the same other command got past in two sessions. A failure with no known fix is still never the opening.
