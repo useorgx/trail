@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## 0.12.1
+
+- **The opening finding uses every rule Trail can write.** Plain `trail` only led with failures that have a named fix. It now also leads with one whose cause the error states, or that the same other command got past in two sessions. A failure with no known fix is still never the opening.
 - **You see what would go before the first upload.** In a terminal, the first `trail sync`, `trail sync --receipts`, `trail watch --receipts` and `trail receipt-hook install` now show what goes, what stays and a real example from your machine, then ask. No is the default, and nothing is sent or turned on without a yes. Scripts, `--yes` and later uploads are not asked.
 
 ## 0.12.0

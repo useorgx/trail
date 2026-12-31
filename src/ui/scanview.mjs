@@ -101,7 +101,7 @@ export async function scanView(opts) {
     if (lead) say(`  ${C.dim}next  ${C.lime}trail adopt ${wallId(lead.sig)}${C.dim}  shows where the rule goes and asks before it writes${C.r}`);
     else if (fix) {
       const W = Math.min(out.columns || 100, 118);
-      say(`  ${C.dim}next  ${C.lime}trail adopt ${wallId(fix.sig)}${C.dim}  the named fix for “${fix.name}”, hit in ${fmt(fix.sessions)} sessions${C.r}`);
+      say(`  ${C.dim}next  ${C.lime}trail adopt ${wallId(fix.sig)}${C.dim}  ${wallById(fix.sig) ? 'the named fix' : 'a rule'} for “${fix.name}”, hit in ${fmt(fix.sessions)} sessions${C.r}`);
       const rule = ruleFor(fix); const room = W - 14;
       say(`  ${C.dim}        + ${rule.length > room ? rule.slice(0, room - 1).replace(/\s+\S*$/, '') + '…' : rule}${C.r}`);
       say(`  ${C.dim}        shows the full rule and asks before it writes · remove with trail unadopt ${wallId(fix.sig)}${C.r}`);
