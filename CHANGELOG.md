@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **You see what would go before the first upload.** In a terminal, the first `trail sync`, `trail sync --receipts`, `trail watch --receipts` and `trail receipt-hook install` now show what goes, what stays and a real example from your machine, then ask. No is the default, and nothing is sent or turned on without a yes. Scripts, `--yes` and later uploads are not asked.
+
 ## 0.12.0
 
 - **Your best finding first.** `npx -y @useorgx/trail` used to end on a list of numbers and open the explorer. It now ends on one failure your agents keep repeating: how many sessions hit it, where it last happened, the exact words it left, and the rule that says what to do instead. One question adds the rule to the file your agents read, and nothing is written without a yes. A finding you turn down is not asked about again and stays in `trail walls`. `trail scan` is unchanged.
