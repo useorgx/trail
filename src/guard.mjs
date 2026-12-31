@@ -5,6 +5,7 @@
 // rule attached, so the agent adapts immediately instead of burning a failed call and rediscovering the wall.
 // It never answers "allow" (that would bypass your permissions) and does nothing in any other mode.
 // Every stop is logged to ~/.orgx/trail/prevented.jsonl, which is where "trail stopped N" comes from.
+import { settingsPath } from './paths.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -53,7 +54,7 @@ export function preventedCount(since) {
 
 // ── install / uninstall into Claude Code settings (backed up, marked, reversible) ──
 const MARK = 'orgx trail guard';
-export const settingsPath = () => process.env.TRAIL_CLAUDE_SETTINGS || path.join(os.homedir(), '.claude', 'settings.json');
+export { settingsPath };
 const readSettings = (p) => { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch (e) { if (e.code === 'ENOENT') return {}; throw new Error(`Could not read ${p}: ${e.message}`); } };
 const isOurs = (h) => h?.statusMessage === MARK;
 

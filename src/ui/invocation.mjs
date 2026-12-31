@@ -1,7 +1,7 @@
 // Commands trail prints have to work when they are pasted. Someone who ran `npx -y @useorgx/trail` has no `trail`
 // on their PATH, so in that case every printed `trail <command>` is written out in full as the output leaves.
 export const NPX = 'npx -y @useorgx/trail';
-export const COMMANDS = ['scan', 'explore', 'watch', 'open', 'summary', 'deepen', 'receipts', 'receipt-hook', 'receipt', 'workstreams', 'search', 'review', 'label', 'taxonomy', 'last', 'goals', 'walls', 'mark', 'efficiency', 'adopt', 'unadopt', 'copy', 'methods', 'experiments', 'bench', 'share', 'caught', 'rules', 'card', 'archive', 'privacy', 'credits', 'feedback', 'mcp', 'guard', 'connect', 'sync'];
+export const COMMANDS = ['scan', 'explore', 'watch', 'open', 'summary', 'deepen', 'receipts', 'receipt-hook', 'receipt', 'workstreams', 'search', 'review', 'label', 'taxonomy', 'last', 'goals', 'walls', 'mark', 'efficiency', 'adopt', 'unadopt', 'copy', 'methods', 'experiments', 'bench', 'share', 'caught', 'rules', 'card', 'archive', 'privacy', 'credits', 'feedback', 'mcp', 'guard', 'connect', 'sync', 'pair'];
 
 /** True when the running file came from npx, a dlx cache or a project's node_modules/.bin: no bare `trail` then. */
 export const viaPackageRunner = (script = process.argv[1] || '') => /[\\/](_npx|dlx[^\\/]*|\.?bunx-[^\\/]*)[\\/]|[\\/]node_modules[\\/]\.bin[\\/]/.test(script);

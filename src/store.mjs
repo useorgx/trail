@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { discoverOpenCode, discoverCursor, discoverCursorIDE } from './adapters-sqlite.mjs';
+import { HOME } from './paths.mjs';
 import { redactDeep } from './redact.mjs';
 import { archivedOnly } from './archive.mjs';
 import { discoverCopilot, discoverGemini, discoverDroid } from './adapters-json.mjs';
@@ -11,7 +12,7 @@ import { withIntegrity } from './integrity.mjs';
 import { canReadZstd } from './adapters.mjs';
 
 export const VERSION = 'trail-2.3';
-export const HOME = process.env.TRAIL_HOME || path.join(os.homedir(), '.orgx', 'trail');
+export { HOME };
 export const P = {
   index: path.join(HOME, 'index.json'),
   sessions: path.join(HOME, 'sessions'),

@@ -98,3 +98,10 @@ test('receipt hooks installed through npx say they depend on a temporary folder'
   const r = run(['receipt-hook', 'install'], env, npxLink); assert.equal(r.status, 0, r.stderr); JSON.parse(r.stdout); assert.match(r.stderr, /npm install -g @useorgx\/trail && trail receipt-hook install/);
   assert.equal(run(['receipt-hook', 'install'], env).stderr, '');
 });
+
+test('pair run through npx prints commands that can be pasted, and its JSON is left alone', () => {
+  const m = machine(); const cwd = path.join(m.home, 'repo'); fs.mkdirSync(cwd); spawnSync('git', ['init', '-q'], { cwd });
+  const pair = (args) => spawnSync(process.execPath, [npxLink, 'pair', ...args], { encoding: 'utf8', timeout: 30000, env: m.env, cwd });
+  assert.match(pair(['status']).stdout, /Turn on: npx -y @useorgx\/trail pair on/);
+  assert.equal(JSON.parse(pair(['status', '--json']).stdout).on, false);
+});

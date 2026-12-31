@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `trail pair on`: Claude Code writes and Codex reviews, or the other way round with `--writer codex`. When the writer finishes, the reviewer reads the change against the person's own request, read-only, and its problems go straight back to the writer. At most 2 reviews a request (`--rounds`). A review that could not run is reported as not run, never as a pass. `trail pair review` runs one by hand, `trail pair status` counts them, `trail pair off` removes it.
+- `trail receipt --pr` has a line for those reviews when the branch has any.
+
 ## 0.13.0
 
 - **The opening plays every time.** Plain `trail` showed your sessions landing only on the first read. A later run now plays the work it has already read again, oldest to newest, for up to about three seconds, and says how many sessions are new. Any key skips it. It is off with `--plain`, `NO_COLOR` and in scripts.
